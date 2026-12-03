@@ -169,4 +169,13 @@
     <string name="search_hint_no_local_matches">Sinu kogust ei leidu vasteid.</string>
     <string name="external_search_title">Otsing: %1$s</string>
     <string name="external_search_query_label">Otsingupäring</string>
+    <string name="home_empty_title">Pole midagi näidata</string>
+    <string name="home_category_recent">%1$s · Hiljutine</string>
+    <string name="home_recently_added">Hiljuti lisatud</string>
+    <string name="collection_empty_title">Siin pole veel midagi</string>
+    <string name="collection_category_button">Kategooria: %1$s</string>
+    <string name="collection_view_switch_to_card">Lülita liides ümber kaardivaatele</string>
+    <string name="collection_filter_all_chip">Kõik (%1$d)</string>
+    <string name="collection_filter_format_chip">%1$s (%2$d)</string>
+    <string name="collection_chip_all_a11y">Näita kõiki kirjeid (%1$d)</string>
 </resources>
