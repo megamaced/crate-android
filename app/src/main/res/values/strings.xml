@@ -7,6 +7,7 @@
     <string name="error_network">Couldn\'t reach the server.</string>
     <string name="error_server">Server error (%1$d).</string>
     <string name="error_unexpected_response">Unexpected response from server.</string>
+    <string name="error_crate_unavailable">The Crate app isn\'t available on this Nextcloud server for your account, or its version is too old for this. Ask your server\'s administrator to install or update Crate.</string>
     <string name="error_provider_token_missing">Provider token missing. Add it in Settings.</string>
     <string name="error_image_not_sanitised">That image wasn\'t uploaded: its location data couldn\'t be removed on this device.</string>
 
@@ -427,6 +428,7 @@
     <string name="login_error_connection_failed">Connection failed</string>
     <string name="login_error_timed_out">Login timed out</string>
     <string name="login_error_unusable_address">The server returned an address Crate can\'t use.</string>
+    <string name="login_error_crate_missing">The Crate app isn\'t installed on this Nextcloud server, or isn\'t enabled for your account. Crate for Android needs it: ask your server\'s administrator to install Crate from the Nextcloud App Store, then sign in again.</string>
 
     <!-- Local network access is available on the sign-in screen and in Settings. -->
     <string name="local_network_access_note">If your Nextcloud server is on your local network, allow Crate to reach it.</string>
