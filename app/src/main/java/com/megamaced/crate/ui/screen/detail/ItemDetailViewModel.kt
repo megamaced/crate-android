@@ -9,7 +9,7 @@ import com.megamaced.crate.data.api.CrateApiService
 import com.megamaced.crate.data.api.apiCall
 import com.megamaced.crate.data.api.dto.SuggestionDto
 import com.megamaced.crate.data.api.toUiText
-import com.megamaced.crate.data.auth.CurrentSession
+import com.megamaced.crate.data.prefs.AccountPrefs
 import com.megamaced.crate.di.DefaultDispatcher
 import com.megamaced.crate.domain.LocalSimilarity
 import com.megamaced.crate.domain.model.Category
@@ -104,7 +104,7 @@ class ItemDetailViewModel
         private val enrichmentRepository: EnrichmentRepository,
         private val settingsRepository: SettingsRepository,
         private val api: CrateApiService,
-        currentSession: CurrentSession,
+        accountPrefs: AccountPrefs,
         @DefaultDispatcher private val computeDispatcher: CoroutineDispatcher,
     ) : ViewModel() {
         private val itemId: Long = checkNotNull(savedStateHandle["itemId"]) {
@@ -125,22 +125,21 @@ class ItemDetailViewModel
         // good. The fetch's own outcome ends it.
         private val itemFetch = MutableStateFlow<ItemFetch>(ItemFetch.Pending)
 
-        // Login name is read once at construction; it doesn't change without
-        // a re-authentication that would tear this ViewModel down anyway.
-        private val currentLoginName: String? = currentSession.loginName()
-
         val uiState: StateFlow<ItemDetailUiState> =
             combine(
                 mediaRepository.observe(itemId),
                 activeAction,
                 errorMessage,
                 deleted,
-                combine(sharedCanWrite, itemFetch, ::Pair),
-            ) { item, action, err, isDeleted, (canWriteShare, fetch) ->
+                // The server's user id for this account, from /me: the id an
+                // item's owner is given in. The login name isn't one: an email
+                // address, or an LDAP login, signs in as a different id.
+                combine(sharedCanWrite, itemFetch, accountPrefs.currentUserIdFlow, ::Triple),
+            ) { item, action, err, isDeleted, (canWriteShare, fetch, currentUserId) ->
                 val itemOwner = item?.userId
                 // Fail closed: an item carries an explicit owner only when it
                 // reached us via a share, so a known owner we can't positively
-                // match to ourselves (e.g. login name momentarily unavailable)
+                // match to ourselves (e.g. /me not read yet for this account)
                 // is treated as shared/read-only rather than granting owner-only
                 // Delete/Re-share. A null owner means the server attributed no
                 // separate owner — that's our own item.
@@ -148,8 +147,8 @@ class ItemDetailViewModel
                     when {
                         item == null -> false
                         itemOwner == null -> false
-                        currentLoginName == null -> true
-                        else -> itemOwner != currentLoginName
+                        currentUserId == null -> true
+                        else -> itemOwner != currentUserId
                     }
                 val owner = item != null && !shared
                 ItemDetailUiState(
@@ -281,7 +280,7 @@ class ItemDetailViewModel
 
             // Auto enrich/market are writes. Skip them only for read-only
             // shared items; a read/write sharee (or the owner) may run them.
-            val shared = item.userId != null && currentLoginName != null && item.userId != currentLoginName
+            val shared = item.userId != null && item.userId != me.userId
             if (shared && !networkCanWrite) {
                 return
             }

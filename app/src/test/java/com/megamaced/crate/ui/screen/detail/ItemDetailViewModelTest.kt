@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.megamaced.crate.R
 import com.megamaced.crate.data.api.ApiResult
+import com.megamaced.crate.data.repository.FakeAccountPrefs
 import com.megamaced.crate.data.repository.FakeCrateApiService
 import com.megamaced.crate.domain.model.Category
 import com.megamaced.crate.domain.model.MarketSettings
@@ -136,10 +137,66 @@ class ItemDetailViewModelTest {
             }
         }
 
+    @Test
+    fun `an item is ours when its owner is the server's user id for this account`() =
+        runTest {
+            // Signed in as "alice@example.com", which the server knows as "alice".
+            val media = FakeMediaRepository().apply { seed(listOf(item(7).copy(userId = "alice"))) }
+            val vm = newViewModel(media, FakeEnrichmentRepository(), itemId = 7, userId = "alice")
+
+            vm.uiState.test {
+                var current = awaitItem()
+                while (current.item == null) current = awaitItem()
+                assertTrue(current.isOwner)
+                assertFalse(current.isShared)
+                assertEquals(null, current.sharedByUser)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `another user's item is shared`() =
+        runTest {
+            val media = FakeMediaRepository().apply { seed(listOf(item(7).copy(userId = "bob"))) }
+            val vm = newViewModel(media, FakeEnrichmentRepository(), itemId = 7, userId = "alice")
+
+            vm.uiState.test {
+                var current = awaitItem()
+                while (current.item == null) current = awaitItem()
+                assertTrue(current.isShared)
+                assertFalse(current.isOwner)
+                assertEquals("bob", current.sharedByUser)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `an item counts as shared until the server has named this account`() =
+        runTest {
+            val media = FakeMediaRepository().apply { seed(listOf(item(7).copy(userId = "alice"))) }
+            val accountPrefs = FakeAccountPrefs()
+            val vm = newViewModel(media, FakeEnrichmentRepository(), itemId = 7, accountPrefs = accountPrefs)
+
+            vm.uiState.test {
+                var current = awaitItem()
+                while (current.item == null) current = awaitItem()
+                // Fail closed: owner-only actions stay hidden.
+                assertTrue(current.isShared)
+                assertFalse(current.isOwner)
+
+                accountPrefs.setCurrentUserId("alice")
+                while (!current.isOwner) current = awaitItem()
+                assertFalse(current.isShared)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
     private fun newViewModel(
         media: MediaRepository,
         enrichment: EnrichmentRepository,
         itemId: Long,
+        userId: String = "test",
+        accountPrefs: FakeAccountPrefs = FakeAccountPrefs(userId),
     ): ItemDetailViewModel =
         ItemDetailViewModel(
             SavedStateHandle(mapOf("itemId" to itemId)),
@@ -147,13 +204,9 @@ class ItemDetailViewModelTest {
             enrichment,
             FakeSettingsRepository(),
             FakeCrateApiService(),
-            FakeCurrentSession(),
+            accountPrefs,
             dispatcher,
         )
-}
-
-private class FakeCurrentSession : com.megamaced.crate.data.auth.CurrentSession {
-    override fun loginName(): String? = "test"
 }
 
 private class FakeMediaRepository : MediaRepository {

@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.megamaced.crate.R
 import com.megamaced.crate.data.api.ApiResult
 import com.megamaced.crate.data.api.toUiText
-import com.megamaced.crate.data.auth.CurrentSession
+import com.megamaced.crate.data.prefs.AccountPrefs
 import com.megamaced.crate.di.DefaultDispatcher
 import com.megamaced.crate.domain.model.MediaItem
 import com.megamaced.crate.domain.model.Playlist
@@ -48,15 +48,13 @@ class PlaylistDetailViewModel
         savedStateHandle: SavedStateHandle,
         private val playlistRepository: PlaylistRepository,
         mediaRepository: MediaRepository,
-        currentSession: CurrentSession,
+        accountPrefs: AccountPrefs,
         @DefaultDispatcher private val computeDispatcher: CoroutineDispatcher,
     ) : ViewModel() {
         private val playlistId: Long =
             checkNotNull(savedStateHandle["playlistId"]) {
                 "Playlist detail route requires a playlistId argument"
             }
-
-        private val currentLoginName: String? = currentSession.loginName()
 
         private val errorMessage = MutableStateFlow<UiText?>(null)
         private val deleted = MutableStateFlow(false)
@@ -80,8 +78,10 @@ class PlaylistDetailViewModel
                 mediaRepository.observeAll(),
                 errorMessage,
                 deleted,
-                sharedCanWrite,
-            ) { playlist, allItems, err, isDeleted, canWriteShare ->
+                // The server's user id for this account, from /me: the id a
+                // playlist's owner is given in, which the login name need not be.
+                combine(sharedCanWrite, accountPrefs.currentUserIdFlow, ::Pair),
+            ) { playlist, allItems, err, isDeleted, (canWriteShare, currentUserId) ->
                 val playlistItemIds = playlist
                     ?.items
                     ?.map { it.id }
@@ -95,8 +95,8 @@ class PlaylistDetailViewModel
                     when {
                         playlist == null -> false
                         playlist.userId == null -> true
-                        currentLoginName == null -> false
-                        else -> playlist.userId == currentLoginName
+                        currentUserId == null -> false
+                        else -> playlist.userId == currentUserId
                     }
                 PlaylistDetailUiState(
                     playlistId = playlistId,
