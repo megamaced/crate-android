@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import retrofit2.HttpException
 import timber.log.Timber
@@ -38,6 +39,20 @@ const val MALFORMED_RESPONSE_CODE = -2
  */
 const val IMAGE_NOT_SANITISED_CODE = -3
 
+/**
+ * [ApiResult.HttpError.code] for a request no app on the server answers:
+ * Nextcloud's OCS layer replies to an unknown route with status
+ * [OCS_NO_SUCH_ROUTE] ("Invalid query, please check the syntax"), over HTTP
+ * 404 on v2. For Crate's API that means the Crate app isn't installed, isn't
+ * enabled for this account, or predates the endpoint. It never means the
+ * record asked for is gone, so it is kept apart from a real 404, which
+ * callers read as "deleted".
+ */
+const val CRATE_UNAVAILABLE_CODE = -4
+
+/** OCS `meta.statuscode` for a route no app provides. */
+const val OCS_NO_SUCH_ROUTE = 998
+
 /** Every [ApiResult.HttpError.code] that never reached the HTTP layer. */
 val NON_HTTP_FAILURE_CODES = setOf(PARSE_FAILURE_CODE, MALFORMED_RESPONSE_CODE)
 
@@ -57,10 +72,12 @@ sealed interface ApiResult<out T> {
 }
 
 /**
- * The best server-supplied explanation for a failed request.
+ * The [ApiResult.HttpError] for a failed HTTP response, read from its OCS
+ * envelope: [CRATE_UNAVAILABLE_CODE] when no app answers the route, otherwise
+ * the HTTP status with the best server-supplied explanation.
  *
- * The server writes it in the Nextcloud account's language, which need not be
- * the language the app itself is set to on this device.
+ * The server writes that explanation in the Nextcloud account's language,
+ * which need not be the language the app itself is set to on this device.
  *
  * Crate's controllers answer a validation failure with an OCS envelope
  * carrying the reason in `ocs.data.error` (and sometimes `ocs.meta.message`).
@@ -69,9 +86,12 @@ sealed interface ApiResult<out T> {
  * only a last resort, and blank is reported as no message at all so callers
  * fall back to their own wording.
  */
-fun ocsErrorMessage(e: HttpException): String? {
+fun httpErrorOf(e: HttpException): ApiResult.HttpError {
     val body = runCatching { e.response()?.errorBody()?.string() }.getOrNull()
-    return body?.let(::parseOcsError) ?: e.message().orEmpty().ifBlank { null }
+    val ocs = body?.let(::parseOcsError)
+    if (ocs?.statusCode == OCS_NO_SUCH_ROUTE) return ApiResult.HttpError(CRATE_UNAVAILABLE_CODE, null)
+    val message = ocs?.message ?: e.message().orEmpty().ifBlank { null }
+    return ApiResult.HttpError(e.code(), message)
 }
 
 /**
@@ -83,17 +103,28 @@ fun ApiResult.HttpError.toUiText(): UiText =
         message != null -> UiText.Raw(message)
         code == MALFORMED_RESPONSE_CODE -> UiText.Res(R.string.error_unexpected_response)
         code == IMAGE_NOT_SANITISED_CODE -> UiText.Res(R.string.error_image_not_sanitised)
+        code == CRATE_UNAVAILABLE_CODE -> UiText.Res(R.string.error_crate_unavailable)
         else -> UiText.Res(R.string.error_server, listOf(code))
     }
 
 private val errorBodyJson = Json { ignoreUnknownKeys = true }
 
-private fun parseOcsError(body: String): String? =
+/** What an OCS error envelope says: its status code, and the best explanation in it. */
+private class OcsError(
+    val statusCode: Int?,
+    val message: String?,
+)
+
+private fun parseOcsError(body: String): OcsError? =
     runCatching {
-        val ocs = errorBodyJson.parseToJsonElement(body).jsonObject["ocs"]?.jsonObject
-        val fromData = (ocs?.get("data") as? JsonObject)?.stringOrNull("error")
-        val fromMeta = (ocs?.get("meta") as? JsonObject)?.stringOrNull("message")
-        fromData ?: fromMeta
+        val ocs = errorBodyJson.parseToJsonElement(body).jsonObject["ocs"]?.jsonObject ?: return@runCatching null
+        val meta = ocs["meta"] as? JsonObject
+        val fromData = (ocs["data"] as? JsonObject)?.stringOrNull("error")
+        val fromMeta = meta?.stringOrNull("message")
+        OcsError(
+            statusCode = (meta?.get("statuscode") as? JsonPrimitive)?.intOrNull,
+            message = fromData ?: fromMeta,
+        )
     }.getOrNull()
 
 private fun JsonObject.stringOrNull(key: String): String? =
@@ -114,12 +145,13 @@ suspend inline fun <T> apiCall(crossinline block: suspend () -> T): ApiResult<T>
     } catch (e: HttpException) {
         when (e.code()) {
             401 -> ApiResult.Unauthorised
-            else -> ApiResult.HttpError(e.code(), ocsErrorMessage(e))
+            else -> httpErrorOf(e)
         }
     } catch (e: OcsException) {
         // OCS 997 == "not authenticated"; treat it like an HTTP 401.
         when (e.statusCode) {
             401, 997 -> ApiResult.Unauthorised
+            OCS_NO_SUCH_ROUTE -> ApiResult.HttpError(CRATE_UNAVAILABLE_CODE, null)
             else -> ApiResult.HttpError(e.statusCode, e.message)
         }
     } catch (e: IOException) {

@@ -3,7 +3,9 @@ package com.megamaced.crate.data.api
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.serializer
 import okhttp3.ResponseBody
 import retrofit2.Converter
@@ -58,17 +60,41 @@ class OcsConverterFactory(
         val serializer = json.serializersModule.serializer(envelopeType) as KSerializer<OcsEnvelope<Any?>>
 
         return Converter<ResponseBody, Any?> { body ->
-            val envelope = json.decodeFromString(serializer, body.string())
+            val text = body.string()
+            val envelope =
+                try {
+                    json.decodeFromString(serializer, text)
+                } catch (e: SerializationException) {
+                    // A failure envelope usually carries `data: []`, which
+                    // doesn't fit the success type. Report the failure it
+                    // states rather than a contract mismatch.
+                    throw failureIn(text) ?: e
+                }
             // OCS carries the real outcome in meta.statuscode (100 for v1
             // success, 2xx for v2). A non-success code on an HTTP-200 envelope
             // is a failure the transport layer didn't surface — reject it
             // rather than hand callers empty/partial data as "success".
-            val code = envelope.ocs.meta?.statuscode
-            if (code != null && code != 100 && code !in 200..299) {
-                throw OcsException(code, envelope.ocs.meta?.message)
-            }
+            envelope.ocs.meta
+                ?.failure()
+                ?.let { throw it }
             envelope.ocs.data
         }
+    }
+
+    /** The failure the envelope in [text] states, read from its `meta` alone. */
+    private fun failureIn(text: String): OcsException? =
+        runCatching {
+            val meta = json
+                .parseToJsonElement(text)
+                .jsonObject["ocs"]
+                ?.jsonObject
+                ?.get("meta")
+            meta?.let { json.decodeFromJsonElement(OcsMeta.serializer(), it) }?.failure()
+        }.getOrNull()
+
+    private fun OcsMeta.failure(): OcsException? {
+        val code = statuscode ?: return null
+        return if (code == 100 || code in 200..299) null else OcsException(code, message)
     }
 }
 

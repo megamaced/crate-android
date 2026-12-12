@@ -8,6 +8,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import retrofit2.Retrofit
@@ -133,5 +134,33 @@ class OcsConverterFactoryTest {
             assertEquals(1, page.items.size)
             assertEquals("OK Computer", page.items[0].title)
             assertEquals("Radiohead", page.items[0].artist)
+        }
+
+    @Test
+    fun `a failure envelope over HTTP 200 reports its own status, not a contract mismatch`() =
+        runTest {
+            // `data: []` doesn't fit MeDto; the failure the envelope states is
+            // what matters (crate-android#102).
+            val body = """{"ocs":{"meta":{"status":"failure","statuscode":998,"message":"Invalid query"},"data":[]}}"""
+            server.enqueue(MockResponse().setBody(body).setResponseCode(200))
+
+            try {
+                api.getMe()
+                fail("expected an OcsException")
+            } catch (e: OcsException) {
+                assertEquals(998, e.statusCode)
+            }
+
+            server.enqueue(MockResponse().setBody(body).setResponseCode(200))
+            assertEquals(ApiResult.HttpError(CRATE_UNAVAILABLE_CODE, null), apiCall { api.getMe() })
+        }
+
+    @Test
+    fun `a success envelope whose data doesn't fit is still a contract mismatch`() =
+        runTest {
+            val body = """{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":[]}}"""
+            server.enqueue(MockResponse().setBody(body).setResponseCode(200))
+
+            assertEquals(ApiResult.HttpError(MALFORMED_RESPONSE_CODE, null), apiCall { api.getMe() })
         }
 }

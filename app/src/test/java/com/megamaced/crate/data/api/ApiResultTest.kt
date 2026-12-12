@@ -1,5 +1,7 @@
 package com.megamaced.crate.data.api
 
+import com.megamaced.crate.R
+import com.megamaced.crate.util.UiText
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
@@ -58,6 +60,42 @@ class ApiResultTest {
             val result = apiCall<Unit> { throw httpException(401, """{"ocs":{"data":{"error":"nope"}}}""") }
 
             assertEquals(ApiResult.Unauthorised, result)
+        }
+
+    @Test
+    fun `a route no app answers is reported as Crate being unavailable`() =
+        runTest {
+            // Nextcloud's reply to every Crate call on a server without the
+            // Crate app: OCS 998 over HTTP 404 (crate-android#102). Its message
+            // means nothing to a user, and a 404 would read as "deleted".
+            val body =
+                """
+                {"ocs":{"meta":{"status":"failure","statuscode":998,
+                 "message":"Invalid query, please check the syntax."},"data":[]}}
+                """.trimIndent()
+
+            val result = apiCall<Unit> { throw httpException(404, body) }
+
+            assertEquals(ApiResult.HttpError(CRATE_UNAVAILABLE_CODE, null), result)
+            assertEquals(UiText.Res(R.string.error_crate_unavailable), (result as ApiResult.HttpError).toUiText())
+        }
+
+    @Test
+    fun `Crate's own 404 stays a 404`() =
+        runTest {
+            val body = """{"ocs":{"meta":{"statuscode":404,"message":""},"data":{"error":"Item not found"}}}"""
+
+            val result = apiCall<Unit> { throw httpException(404, body) }
+
+            assertEquals(ApiResult.HttpError(404, "Item not found"), result)
+        }
+
+    @Test
+    fun `an OCS v1 no-route reply is reported as Crate being unavailable`() =
+        runTest {
+            val result = apiCall<Unit> { throw OcsException(OCS_NO_SUCH_ROUTE, "Invalid query") }
+
+            assertEquals(ApiResult.HttpError(CRATE_UNAVAILABLE_CODE, null), result)
         }
 
     /**

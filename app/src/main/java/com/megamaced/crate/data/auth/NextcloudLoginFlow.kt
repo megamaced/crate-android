@@ -1,16 +1,30 @@
 package com.megamaced.crate.data.auth
 
 import com.megamaced.crate.R
+import com.megamaced.crate.data.api.OCS_NO_SUCH_ROUTE
 import com.megamaced.crate.util.UiText
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okio.ByteString.Companion.encodeUtf8
 import timber.log.Timber
 import java.io.IOException
 import java.security.cert.CertificateException
@@ -18,6 +32,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Serializable
 data class LoginFlowInitResponse(
@@ -48,6 +64,13 @@ sealed interface LoginFlowStatus {
     ) : LoginFlowStatus
 }
 
+/** Whether the Crate app answers on the server a sign-in just completed against. */
+enum class CrateAvailability {
+    Available,
+    Missing,
+    Unknown,
+}
+
 @Singleton
 class NextcloudLoginFlow
     @Inject
@@ -61,6 +84,7 @@ class NextcloudLoginFlow
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .build()
+
         private val json = Json { ignoreUnknownKeys = true }
 
         fun initiate(host: String): Result<LoginFlowInitResponse> {
@@ -188,6 +212,168 @@ class NextcloudLoginFlow
         }
 
         /**
+         * Why the credentials the flow returned should not be kept, or null
+         * when the sign-in can go ahead. Crate for Android is only a client:
+         * on a server without the Crate app, every screen would fail. Such a
+         * sign-in is refused up front, and the app password it minted is
+         * revoked so it doesn't linger on the server. Main-safe: the requests
+         * run on OkHttp's threads. Cancelling stops the check, but once the
+         * revocation has started it runs to its own deadline, so leaving the
+         * login screen can't strand the app password.
+         */
+        suspend fun refusalFor(result: LoginFlowResult): UiText? {
+            if (checkCrate(result) != CrateAvailability.Missing) return null
+            withContext(NonCancellable) { revokeAppPassword(result) }
+            // withContext doesn't check for cancellation on its way out when
+            // it stays on the same dispatcher: a sign-in cancelled during the
+            // revocation stops here rather than acting on the refusal.
+            currentCoroutineContext().ensureActive()
+            return UiText.Res(R.string.login_error_crate_missing)
+        }
+
+        /**
+         * Whether Crate answers for the account the flow just signed in.
+         * Nextcloud replies to a route no app provides with OCS status
+         * [OCS_NO_SUCH_ROUTE] (over HTTP 404 on v2, but the body is what
+         * counts), and that reply to Crate's lightweight `me` endpoint is
+         * [CrateAvailability.Missing]. Anything that isn't a clear answer (no
+         * connection, a timeout, a redirect, a 401 or 5xx, a body that isn't
+         * OCS) is [CrateAvailability.Unknown], so a flaky network never blocks
+         * a sign-in. The API layer still names a missing Crate later
+         * ([com.megamaced.crate.data.api.CRATE_UNAVAILABLE_CODE]).
+         */
+        internal suspend fun checkCrate(result: LoginFlowResult): CrateAvailability {
+            val request = ocsRequest(result, "/ocs/v2.php/apps/crate/api/v1/me")
+                ?.get()
+                ?.build()
+                ?: return CrateAvailability.Unknown
+            return try {
+                client.newCall(request).awaitWithinDeadline { response ->
+                    when {
+                        // A redirect's body belongs to whatever sent it, not
+                        // to Crate's route, so it can't say Crate is missing.
+                        response.isRedirect -> CrateAvailability.Unknown
+
+                        ocsStatusCode(response.body.string()) == OCS_NO_SUCH_ROUTE -> CrateAvailability.Missing
+
+                        response.isSuccessful -> CrateAvailability.Available
+
+                        else -> CrateAvailability.Unknown
+                    }
+                } ?: CrateAvailability.Unknown.also { Timber.w("Crate availability check timed out") }
+            } catch (e: IOException) {
+                Timber.w(e, "Crate availability check failed")
+                CrateAvailability.Unknown
+            }
+        }
+
+        /**
+         * Deletes the app password in [result] from the server, best effort.
+         * Redirects aren't followed: one would turn the DELETE into a GET that
+         * can "succeed" without revoking anything, so it counts as a failure,
+         * as does a reply without an OCS success status (an OCS failure inside
+         * an HTTP 200, or a page that isn't OCS at all). A failure is only
+         * logged: the user can still remove the app password under Security in
+         * their Nextcloud settings.
+         */
+        internal suspend fun revokeAppPassword(result: LoginFlowResult) {
+            val request = ocsRequest(result, "/ocs/v2.php/core/apppassword")
+                ?.delete()
+                ?.build()
+                ?: return
+            try {
+                val revoked =
+                    client.newCall(request).awaitWithinDeadline { response ->
+                        val status = ocsStatusCode(response.body.string())
+                        val ok = response.isSuccessful && status != null && status in 200..299
+                        if (!ok) Timber.w("App password revocation returned HTTP %d, OCS %s", response.code, status)
+                        ok
+                    }
+                if (revoked == null) Timber.w("App password revocation timed out")
+            } catch (e: IOException) {
+                Timber.w(e, "App password revocation failed")
+            }
+        }
+
+        /**
+         * Runs this call on OkHttp's threads and hands the response to [read]
+         * there, giving the whole exchange [CHECK_TIMEOUT_SECONDS]. These calls
+         * run while the login screen waits, and a blocking execute() can
+         * outlast OkHttp's own call timeout (a DNS lookup isn't interruptible),
+         * so the deadline is the coroutine's: when it passes, or the caller is
+         * cancelled, the call is cancelled and nothing waits on it. Null when
+         * the deadline passed; a failed exchange, or anything [read] throws,
+         * surfaces as an IOException.
+         */
+        private suspend fun <T : Any> Call.awaitWithinDeadline(read: (Response) -> T): T? =
+            withTimeoutOrNull(CHECK_TIMEOUT_SECONDS * 1_000) {
+                suspendCancellableCoroutine { continuation ->
+                    continuation.invokeOnCancellation { cancel() }
+                    enqueue(
+                        object : Callback {
+                            override fun onFailure(
+                                call: Call,
+                                e: IOException,
+                            ) {
+                                continuation.resumeWithException(e)
+                            }
+
+                            override fun onResponse(
+                                call: Call,
+                                response: Response,
+                            ) {
+                                // Nothing may escape this callback: OkHttp
+                                // rethrows on its own thread, which would
+                                // crash the app. A body that can't be read
+                                // (Okio can throw unchecked exceptions on a
+                                // corrupt gzip stream) is a failed exchange.
+                                val value =
+                                    try {
+                                        response.use(read)
+                                    } catch (e: Exception) {
+                                        continuation.resumeWithException(e as? IOException ?: IOException(e))
+                                        return
+                                    }
+                                continuation.resume(value)
+                            }
+                        },
+                    )
+                }
+            }
+
+        /**
+         * An OCS request to [path] under the server in [result], with its
+         * credentials attached the way AuthInterceptor attaches them for the
+         * signed-in session. Null when that server address doesn't parse.
+         */
+        private fun ocsRequest(
+            result: LoginFlowResult,
+            path: String,
+        ): Request.Builder? {
+            val url = "${result.server.trimEnd('/')}$path".toHttpUrlOrNull() ?: return null
+            val basic = "${result.loginName}:${result.appPassword}".encodeUtf8().base64()
+            return Request
+                .Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .header("Authorization", "Basic $basic")
+                .header("OCS-APIRequest", "true")
+                .header("Accept", "application/json")
+        }
+
+        private fun ocsStatusCode(body: String?): Int? =
+            body?.let {
+                runCatching {
+                    val meta = json
+                        .parseToJsonElement(it)
+                        .jsonObject["ocs"]
+                        ?.jsonObject
+                        ?.get("meta") as? JsonObject
+                    (meta?.get("statuscode") as? JsonPrimitive)?.intOrNull
+                }.getOrNull()
+            }
+
+        /**
          * Executes [request], following a redirect only while it stays on
          * [origin]: same scheme, host and port, checked before the next request
          * is made. A 307 or 308 keeps the method and body — the poll's body is
@@ -247,6 +433,7 @@ class NextcloudLoginFlow
             private const val MAX_REDIRECTS = 5
             private const val HTTP_TEMPORARY_REDIRECT = 307
             private const val HTTP_PERMANENT_REDIRECT = 308
+            private const val CHECK_TIMEOUT_SECONDS = 10L
         }
     }
 

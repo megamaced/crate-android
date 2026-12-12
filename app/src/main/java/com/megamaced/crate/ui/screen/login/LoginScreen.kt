@@ -61,13 +61,14 @@ fun LoginScreen(
 
     LaunchedEffect(uiState.loginSuccess) {
         if (uiState.loginSuccess) {
-            // Bring our activity to the foreground, dismissing the Custom Tab
-            val intent = Intent(context, context.javaClass).apply {
-                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-            context.startActivity(intent)
+            bringToFront(context)
             onLoginSuccess()
         }
+    }
+
+    LaunchedEffect(uiState.refusal) {
+        // The Custom Tab is still on top, so the explanation would go unseen.
+        if (uiState.refusal != null) bringToFront(context)
     }
 
     val errorText = uiState.error?.resolve()
@@ -143,6 +144,15 @@ fun LoginScreen(
                 }
             }
 
+            uiState.refusal?.let { refusal ->
+                Spacer(modifier = Modifier.height(24.dp))
+                Text(
+                    text = refusal.resolve(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
             LocalNetworkAccess(enabled = !uiState.isLoading && !uiState.isPolling)
 
             if (uiState.isPolling) {
@@ -157,6 +167,14 @@ fun LoginScreen(
             }
         }
     }
+}
+
+/** Brings our activity to the foreground, dismissing the Custom Tab. */
+private fun bringToFront(context: Context) {
+    val intent = Intent(context, context.javaClass).apply {
+        flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+    }
+    context.startActivity(intent)
 }
 
 private fun launchCustomTab(

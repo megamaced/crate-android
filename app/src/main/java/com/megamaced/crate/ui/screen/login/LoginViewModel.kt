@@ -27,6 +27,13 @@ data class LoginUiState(
     val loginUrl: String? = null,
     val isPolling: Boolean = false,
     val loginSuccess: Boolean = false,
+    /**
+     * Why the server refused a sign-in that the browser half completed. It
+     * stays on screen until the next attempt, unlike [error]: the user reads
+     * it on returning from the browser, which may still say the account is
+     * connected.
+     */
+    val refusal: UiText? = null,
 )
 
 @HiltViewModel
@@ -47,7 +54,7 @@ class LoginViewModel
         private var flowJob: Job? = null
 
         fun onHostChanged(host: String) {
-            _uiState.update { it.copy(hostInput = host, error = null) }
+            _uiState.update { it.copy(hostInput = host, error = null, refusal = null) }
         }
 
         fun startLogin() {
@@ -69,7 +76,7 @@ class LoginViewModel
                     else -> "https://$host"
                 }
 
-            _uiState.update { it.copy(isLoading = true, error = null) }
+            _uiState.update { it.copy(isLoading = true, error = null, refusal = null) }
 
             flowJob?.cancel()
             flowJob = viewModelScope.launch {
@@ -109,6 +116,11 @@ class LoginViewModel
                 }
                 when (status) {
                     is LoginFlowStatus.Success -> {
+                        val refusal = loginFlow.refusalFor(status.result)
+                        if (refusal != null) {
+                            _uiState.update { it.copy(isPolling = false, refusal = refusal) }
+                            return@launch
+                        }
                         val stored = sessionManager.onLoginSuccess(
                             host = status.result.server,
                             loginName = status.result.loginName,
