@@ -75,7 +75,14 @@ data class AddEditUiState(
     // category picker is hidden and locked to the shared scope's category.
     val categoryLocked: Boolean = false,
     val itemUpdatedAt: String? = null,
+    /**
+     * True on an edit form until its item has loaded. The form stays closed
+     * until then: one saved blank over the item would wipe every field the
+     * user didn't fill in again.
+     */
     val initialLoading: Boolean = false,
+    /** Why the item being edited didn't load; the screen offers to try again. */
+    @Transient val loadError: UiText? = null,
     val isSaving: Boolean = false,
     val title: String = "",
     val artist: String = "",
@@ -185,7 +192,8 @@ data class AddEditUiState(
             artist.isNotBlank() &&
             format.isNotBlank() &&
             !yearError &&
-            !isSaving
+            !isSaving &&
+            !initialLoading
 
     val hasArtworkPreview: Boolean
         get() = pendingArtwork != null ||
@@ -209,6 +217,13 @@ const val SCAN_RESULT_KEY = "scan_result"
 
 /** Key the in-progress form is parked under across process death. */
 private const val FORM_STATE_KEY = "add_edit_form"
+
+/**
+ * Key an edit form records its item's id under once that item has loaded
+ * into it. Only a form parked with it may be restored: anything else may be
+ * a blank form that would save over the item.
+ */
+private const val LOADED_ITEM_KEY = "add_edit_loaded_item"
 
 private val formJson = Json { ignoreUnknownKeys = true }
 
@@ -292,11 +307,14 @@ class AddEditViewModel
         /**
          * The parked form, or null when there is nothing usable to restore.
          *
-         * A snapshot taken while the item fetch was still in flight is
-         * discarded: it holds no user input yet, and keeping it would skip the
-         * fetch and leave an edit form blank.
+         * An edit form is restored only when its item had loaded into it
+         * ([LOADED_ITEM_KEY]). Any other, such as one parked while the fetch
+         * was in flight or after it failed, holds no copy of the item, and
+         * saving it would blank every field the user didn't fill in again; the
+         * item is fetched again instead.
          */
         private fun readSavedForm(): AddEditUiState? {
+            if (itemId != null && savedStateHandle.get<Long>(LOADED_ITEM_KEY) != itemId) return null
             val json = savedStateHandle.get<String>(FORM_STATE_KEY) ?: return null
             val saved = runCatching { formJson.decodeFromString<AddEditUiState>(json) }.getOrNull()
             if (saved == null || saved.initialLoading) return null
@@ -367,31 +385,23 @@ class AddEditViewModel
 
         private fun loadExisting(id: Long) {
             viewModelScope.launch {
-                when (val result = mediaRepository.refreshSingle(id)) {
-                    is ApiResult.Success -> {
-                        populate(result.value)
+                val failure =
+                    when (val result = mediaRepository.refreshSingle(id)) {
+                        is ApiResult.Success -> return@launch populate(result.value)
+                        ApiResult.NetworkError -> UiText.Res(R.string.error_network)
+                        is ApiResult.HttpError -> result.toUiText()
+                        ApiResult.Unauthorised -> UiText.Res(R.string.error_not_authorised)
                     }
-
-                    ApiResult.NetworkError -> {
-                        update {
-                            copy(initialLoading = false, errorMessage = UiText.Res(R.string.error_network))
-                        }
-                    }
-
-                    is ApiResult.HttpError -> {
-                        update {
-                            copy(
-                                initialLoading = false,
-                                errorMessage = result.toUiText(),
-                            )
-                        }
-                    }
-
-                    ApiResult.Unauthorised -> {
-                        update { copy(initialLoading = false) }
-                    }
-                }
+                update { copy(loadError = failure) }
             }
+        }
+
+        /** Loads the item being edited again, after it failed to. */
+        fun retryLoad() {
+            val id = itemId ?: return
+            if (_uiState.value.loadError == null) return
+            update { copy(loadError = null) }
+            loadExisting(id)
         }
 
         private fun populate(item: MediaItem) {
@@ -425,6 +435,7 @@ class AddEditViewModel
                     hasPhoto2 = item.hasPhoto2,
                 )
             }
+            savedStateHandle[LOADED_ITEM_KEY] = itemId
         }
 
         fun onTitleChange(value: String) = update { copy(title = value) }

@@ -10,6 +10,7 @@
     <string name="error_crate_unavailable">The Crate app isn\'t available on this Nextcloud server for your account, or its version is too old for this. Ask your server\'s administrator to install or update Crate.</string>
     <string name="error_provider_token_missing">Provider token missing. Add it in Settings.</string>
     <string name="error_image_not_sanitised">That image wasn\'t uploaded: its location data couldn\'t be removed on this device.</string>
+    <string name="error_not_authorised">Access was refused. Try again; if it keeps happening, sign in again.</string>
 
     <!-- Actions and icon labels reused across screens -->
     <string name="action_add_item">Add item</string>
