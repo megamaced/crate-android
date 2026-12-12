@@ -245,22 +245,37 @@ fun ItemDetailScreen(
             }
 
             else -> {
-                ItemDetailContent(
-                    item = item,
-                    activeAction = uiState.activeAction,
-                    sharedByUser = uiState.sharedByUser,
-                    canWrite = uiState.canWrite,
-                    isShared = uiState.isShared,
-                    onFilterCollection = onFilterCollection,
-                    recommendations = recommendations,
-                    onOpenItem = onOpenItem,
-                    onAddSuggestion = { suggestion ->
-                        onAddSuggestion(item.category, suggestion)
-                    },
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
-                )
+                ) {
+                    uiState.loadError?.let { reason ->
+                        Row(
+                            modifier = Modifier.padding(start = 16.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(reason.resolve(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            TextButton(onClick = viewModel::retry) {
+                                Text(stringResource(R.string.action_retry))
+                            }
+                        }
+                    }
+                    ItemDetailContent(
+                        item = item,
+                        activeAction = uiState.activeAction,
+                        sharedByUser = uiState.sharedByUser,
+                        canWrite = uiState.canWrite,
+                        isShared = uiState.isShared,
+                        onFilterCollection = onFilterCollection,
+                        recommendations = recommendations,
+                        onOpenItem = onOpenItem,
+                        onAddSuggestion = { suggestion ->
+                            onAddSuggestion(item.category, suggestion)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }

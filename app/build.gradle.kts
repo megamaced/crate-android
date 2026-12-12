@@ -74,6 +74,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
+        // Required by Android-SingleSignOn, which calls Java library APIs
+        // newer than some of the Android versions it supports.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures {
@@ -252,6 +255,10 @@ dependencies {
     // Barcode scanning (F-Droid friendly)
     implementation(libs.zxing.android.embedded)
     implementation(libs.zxing.core)
+
+    // Sign-in through the Nextcloud Files app
+    implementation(libs.nextcloud.sso)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     // Logging
     implementation(libs.timber)

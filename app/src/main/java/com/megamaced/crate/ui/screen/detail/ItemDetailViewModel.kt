@@ -55,7 +55,8 @@ data class ItemDetailUiState(
     val canWrite: Boolean = false,
     val sharedByUser: String? = null,
     // Why the item could not be loaded, when there is no cached copy to show
-    // instead: the screen offers [ItemDetailViewModel.retry] in its place.
+    // instead, or the cached copy is a shared item, which only the fetch says
+    // the user may edit: the screen offers [ItemDetailViewModel.retry].
     val loadError: UiText? = null,
 )
 
@@ -155,9 +156,9 @@ class ItemDetailViewModel
                     itemId = itemId,
                     item = item,
                     isLoading = item == null && !isDeleted && fetch == ItemFetch.Pending,
-                    // A cached copy stays on screen when a refresh fails; the
-                    // reason is only shown when there is nothing else to show.
-                    loadError = (fetch as? ItemFetch.Failed)?.reason?.takeIf { item == null },
+                    // A cached copy stays on screen when a refresh fails. An own
+                    // item loses nothing by it, so the reason is left out.
+                    loadError = (fetch as? ItemFetch.Failed)?.reason?.takeIf { item == null || shared },
                     activeAction = action,
                     errorMessage = err,
                     deleted = isDeleted,
@@ -178,7 +179,8 @@ class ItemDetailViewModel
         // The server prices in GBP when no currency is sent, so the user's own
         // currency is captured from /me and passed on every fetch — otherwise a
         // collection ends up with whatever the last client to refresh used.
-        private val marketCurrency = MutableStateFlow(DEFAULT_MARKET_CURRENCY)
+        // Null until /me has answered; no fetch goes out without it.
+        private val marketCurrency = MutableStateFlow<String?>(null)
 
         /**
          * "More from your crate", derived from the Room cache so it works with
@@ -232,8 +234,7 @@ class ItemDetailViewModel
                 // The profile comes first: it carries the market currency, and
                 // it is what refreshes the locally mirrored per-user settings
                 // the two calls below read.
-                val me = (settingsRepository.getMe() as? ApiResult.Success)?.value
-                me?.marketCurrency?.takeIf { it.isNotBlank() }?.let { marketCurrency.value = it }
+                val me = (loadProfile() as? ApiResult.Success)?.value
                 launch { loadOnlineSuggestions() }
                 val networkCanWrite = fetchItem()
                 if (me != null) runAutoBackgroundFetches(me, networkCanWrite)
@@ -264,8 +265,9 @@ class ItemDetailViewModel
 
                     ApiResult.NetworkError -> ItemFetch.Failed(UiText.Res(R.string.error_network))
 
-                    // SessionManager signs out; nothing to retry here.
-                    ApiResult.Unauthorised -> ItemFetch.Done
+                    // SessionManager signs out, or asks the Nextcloud Files app
+                    // for access again; either way it can be tried again.
+                    ApiResult.Unauthorised -> ItemFetch.Failed(UiText.Res(R.string.error_not_authorised))
                 }
             val networkCanWrite = (refreshed as? ApiResult.Success)?.value?.canWrite == true
             sharedCanWrite.value = networkCanWrite
@@ -291,8 +293,17 @@ class ItemDetailViewModel
             }
 
             if (me.autoFetchMarketRates && !item.marketValue.isPresent && shouldAutoFetchMarket(item)) {
-                enrichmentRepository.fetchMarketValue(itemId, marketCurrency.value)
+                enrichmentRepository.fetchMarketValue(itemId, checkNotNull(marketCurrency.value))
             }
+        }
+
+        /** Reads /me, and with it the market currency. */
+        private suspend fun loadProfile(): ApiResult<UserProfile> {
+            val me = settingsRepository.getMe()
+            if (me is ApiResult.Success) {
+                marketCurrency.value = me.value.marketCurrency?.takeIf { it.isNotBlank() } ?: DEFAULT_MARKET_CURRENCY
+            }
+            return me
         }
 
         // Mirrors the NC web app's shouldAutoFetchMarket() — music needs a Discogs ID
@@ -315,7 +326,17 @@ class ItemDetailViewModel
 
         fun fetchMarketValue() {
             run(DetailAction.FetchMarketValue) {
-                enrichmentRepository.fetchMarketValue(itemId, marketCurrency.value)
+                // /me failed when the screen opened: read it now rather than
+                // price the item in a currency the user didn't choose.
+                if (marketCurrency.value == null) {
+                    when (val me = loadProfile()) {
+                        is ApiResult.Success -> Unit
+                        is ApiResult.HttpError -> return@run me
+                        ApiResult.NetworkError -> return@run ApiResult.NetworkError
+                        ApiResult.Unauthorised -> return@run ApiResult.Unauthorised
+                    }
+                }
+                enrichmentRepository.fetchMarketValue(itemId, checkNotNull(marketCurrency.value))
             }
         }
 
@@ -336,7 +357,10 @@ class ItemDetailViewModel
                         errorMessage.value = result.toUiText()
                     }
 
-                    ApiResult.Unauthorised -> { /* SessionManager already handled */ }
+                    // Gone with the session if it ended; said here if it didn't.
+                    ApiResult.Unauthorised -> {
+                        errorMessage.value = UiText.Res(R.string.error_not_authorised)
+                    }
                 }
                 activeAction.value = null
             }
@@ -364,7 +388,10 @@ class ItemDetailViewModel
                         errorMessage.value = result.toUiText()
                     }
 
-                    ApiResult.Unauthorised -> { /* SessionManager already handled */ }
+                    // Gone with the session if it ended; said here if it didn't.
+                    ApiResult.Unauthorised -> {
+                        errorMessage.value = UiText.Res(R.string.error_not_authorised)
+                    }
                 }
                 activeAction.value = null
             }

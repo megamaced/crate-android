@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -31,7 +32,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -40,8 +43,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.megamaced.crate.R
+import com.megamaced.crate.data.api.hasFilesApp
 import com.megamaced.crate.ui.components.LocalNetworkAccess
+import com.megamaced.crate.ui.components.rememberFilesAppAccountPicker
 import com.megamaced.crate.util.resolve
 
 @Composable
@@ -52,6 +59,11 @@ fun LoginScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    // With the Nextcloud Files app installed, signing in through it comes
+    // first. Checked again on return, in case it was just installed.
+    var hasFilesApp by remember { mutableStateOf(context.hasFilesApp()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hasFilesApp = context.hasFilesApp() }
+    val pickFilesAccount = rememberFilesAppAccountPicker(viewModel::signInWithFilesApp)
 
     LaunchedEffect(uiState.loginUrl) {
         uiState.loginUrl?.let { url ->
@@ -109,6 +121,34 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
 
+            if (hasFilesApp) {
+                Button(
+                    onClick = pickFilesAccount,
+                    enabled = !uiState.isBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (uiState.isCheckingFilesAccount) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    } else {
+                        Text(stringResource(R.string.login_files_app_action))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = stringResource(R.string.login_or),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
             OutlinedTextField(
                 value = uiState.hostInput,
                 onValueChange = viewModel::onHostChanged,
@@ -122,25 +162,39 @@ fun LoginScreen(
                 keyboardActions = KeyboardActions(
                     onGo = { viewModel.startLogin() },
                 ),
-                enabled = !uiState.isLoading && !uiState.isPolling,
+                enabled = !uiState.isBusy,
                 modifier = Modifier.fillMaxWidth(),
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Button(
-                onClick = viewModel::startLogin,
-                enabled = !uiState.isLoading && !uiState.isPolling,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (uiState.isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                } else {
-                    Text(stringResource(R.string.login_action))
+            if (hasFilesApp) {
+                OutlinedButton(
+                    onClick = viewModel::startLogin,
+                    enabled = !uiState.isBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (uiState.isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text(stringResource(R.string.login_server_address_action))
+                    }
+                }
+            } else {
+                Button(
+                    onClick = viewModel::startLogin,
+                    enabled = !uiState.isBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (uiState.isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    } else {
+                        Text(stringResource(R.string.login_action))
+                    }
                 }
             }
 
@@ -153,7 +207,7 @@ fun LoginScreen(
                 )
             }
 
-            LocalNetworkAccess(enabled = !uiState.isLoading && !uiState.isPolling)
+            LocalNetworkAccess(enabled = !uiState.isBusy)
 
             if (uiState.isPolling) {
                 Spacer(modifier = Modifier.height(24.dp))

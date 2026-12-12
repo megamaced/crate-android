@@ -3,6 +3,10 @@
     <!-- Exclude the encrypted credential store from auto-backup.
          Path must match TokenStore.PREFS_FILE ("crate_auth") + ".xml". -->
     <exclude domain="sharedpref" path="crate_auth.xml" />
+    <!-- The Nextcloud SingleSignOn library's store, which holds the token
+         the Files app granted this app in plain text. Like crate_auth it
+         stays on this device: signing in again grants a new one. -->
+    <exclude domain="sharedpref" path="single-sign-on.xml" />
     <!-- The Room DB is a pure cache of server state, but it holds the user's
          whole collection — titles, notes, purchase prices, market values.
          A self-hosted user does not expect that in Google's backup service,

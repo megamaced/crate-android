@@ -39,19 +39,21 @@ internal class AccountSequence(
      * [store] the new credentials and announce the session — in that order, so
      * a process that dies part-way comes back signed out rather than signed in
      * over the old cache. False, with nothing stored, when a sign-out or
-     * another sign-in took over meanwhile. Sign-out doesn't take the lock, so
-     * a generation that moves during [store] means it raced in: [undo] puts the
-     * signed-out state back.
+     * another sign-in took over meanwhile, or when [store] stored nothing.
+     * Sign-out doesn't take the lock, so a generation that moves during
+     * [store] means it raced in: [undo] puts the signed-out state back.
+     * [claim] moves the generation on for the sign-in.
      */
     suspend fun signIn(
-        store: () -> Unit,
+        store: () -> Boolean,
         undo: () -> Unit,
+        claim: () -> Int = SessionGeneration::advance,
     ): Boolean {
-        val generation = SessionGeneration.advance()
+        val generation = claim()
         if (!forget(generation)) return false
         return transition.withLock {
             if (SessionGeneration.current() != generation) return@withLock false
-            store()
+            if (!store()) return@withLock false
             if (SessionGeneration.current() != generation) {
                 undo()
                 return@withLock false

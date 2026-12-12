@@ -10,7 +10,9 @@
     <string name="error_crate_unavailable">The Crate app isn\'t available on this Nextcloud server for your account, or its version is too old for this. Ask your server\'s administrator to install or update Crate.</string>
     <string name="error_provider_token_missing">Provider token missing. Add it in Settings.</string>
     <string name="error_image_not_sanitised">That image wasn\'t uploaded: its location data couldn\'t be removed on this device.</string>
+    <string name="error_files_app_not_responding">The Nextcloud Files app didn\'t respond. If this keeps happening, let Nextcloud Files run without battery restrictions in Android settings.</string>
     <string name="error_not_authorised">Access was refused. Try again; if it keeps happening, sign in again.</string>
+    <string name="error_files_app_outdated">This version of the Nextcloud Files app can\'t do this for Crate. Update Nextcloud Files.</string>
 
     <!-- Actions and icon labels reused across screens -->
     <string name="action_add_item">Add item</string>
@@ -429,7 +431,26 @@
     <string name="login_error_connection_failed">Connection failed</string>
     <string name="login_error_timed_out">Login timed out</string>
     <string name="login_error_unusable_address">The server returned an address Crate can\'t use.</string>
+    <string name="login_files_app_action">Sign in with Nextcloud Files</string>
+    <string name="login_or">or</string>
+    <string name="login_server_address_action">Sign in with server address</string>
+    <string name="login_error_files_account_not_https">That account\'s server address doesn\'t use HTTPS. Crate only signs in over HTTPS.</string>
+    <string name="login_error_files_redirected">Your server sends Crate\'s requests on to another address, which Nextcloud Files can\'t follow. Sign in with your server\'s address instead.</string>
+    <string name="login_error_files_access_refused">Nextcloud Files didn\'t let Crate use that account. Try again, and allow access when Nextcloud Files asks.</string>
+    <string name="login_error_files_account_unauthorised">Your Nextcloud server didn\'t accept the Nextcloud Files app\'s sign-in for that account. Sign in again in Nextcloud Files, then try again.</string>
     <string name="login_error_crate_missing">The Crate app isn\'t installed on this Nextcloud server, or isn\'t enabled for your account. Crate for Android needs it: ask your server\'s administrator to install Crate from the Nextcloud App Store, then sign in again.</string>
+
+    <!-- Why a session ended without the user signing out, shown on the sign-in screen. -->
+    <string name="session_error_files_app_unauthorised">Your Nextcloud server no longer accepts the Nextcloud Files app\'s sign-in. Sign in again in Nextcloud Files, then sign in to Crate.</string>
+    <string name="session_error_files_app_missing">Crate was signed in through the Nextcloud Files app, which is no longer installed. Sign in again.</string>
+    <string name="session_error_files_account_missing">Crate was signed in with an account that is no longer in the Nextcloud Files app. Sign in again.</string>
+
+    <!-- Asking for access again when the Nextcloud Files app no longer accepts Crate's grant. -->
+    <string name="files_access_title">Allow access again</string>
+    <string name="files_access_message">Nextcloud Files no longer lets Crate use your account, for example after Nextcloud Files was reinstalled. Allow access again to carry on. Your collection stays on this device meanwhile.</string>
+    <string name="files_access_allow">Allow access</string>
+    <string name="files_access_later">Not now</string>
+    <string name="files_access_wrong_account">That\'s a different account. Choose the account Crate is signed in with, or sign out in Settings to switch accounts.</string>
 
     <!-- Local network access is available on the sign-in screen and in Settings. -->
     <string name="local_network_access_note">If your Nextcloud server is on your local network, allow Crate to reach it.</string>

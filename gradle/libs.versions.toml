@@ -39,6 +39,12 @@ zxingEmbedded = "4.3.0"
 # highest-version rule delivers the decoder's input-validation fixes.
 zxingCore = "3.5.4"
 
+# Sign-in through the Nextcloud Files app
+nextcloudSso = "1.3.5"
+# Android-SingleSignOn's AAR requires core library desugaring in the app that
+# consumes it; this is the release it was built against.
+desugarJdkLibs = "2.1.5"
+
 # Logging
 timber = "5.0.1"
 
@@ -120,6 +126,10 @@ coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp"
 # Barcode
 zxing-android-embedded = { group = "com.journeyapps", name = "zxing-android-embedded", version.ref = "zxingEmbedded" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
+
+# Sign-in through the Nextcloud Files app
+nextcloud-sso = { group = "com.github.nextcloud", name = "Android-SingleSignOn", version.ref = "nextcloudSso" }
+desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 
 # Logging
 timber = { group = "com.jakewharton.timber", name = "timber", version.ref = "timber" }

@@ -4,6 +4,7 @@ import com.megamaced.crate.BuildConfig
 import com.megamaced.crate.data.api.AuthInterceptor
 import com.megamaced.crate.data.api.CrateApiService
 import com.megamaced.crate.data.api.CrateBinaryService
+import com.megamaced.crate.data.api.FilesAppInterceptor
 import com.megamaced.crate.data.api.GitHubReleaseService
 import com.megamaced.crate.data.api.HostInterceptor
 import com.megamaced.crate.data.api.OcsConverterFactory
@@ -13,6 +14,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -33,14 +35,25 @@ object NetworkModule {
             coerceInputValues = true
         }
 
+    /**
+     * Runs every call the app makes to its server, so a session change can
+     * cancel them all (see SessionManager).
+     */
+    @Provides
+    @Singleton
+    fun provideDispatcher(): Dispatcher = Dispatcher()
+
     @Provides
     @Singleton
     fun provideOkHttpClient(
+        dispatcher: Dispatcher,
         hostInterceptor: HostInterceptor,
         authInterceptor: AuthInterceptor,
+        filesAppInterceptor: FilesAppInterceptor,
     ): OkHttpClient =
         OkHttpClient
             .Builder()
+            .dispatcher(dispatcher)
             // OkHttp's 10s default read/write timeout is too tight for full-size
             // artwork/photo uploads and collection exports over a slow mobile
             // link, which would otherwise fail mid-transfer.
@@ -57,7 +70,11 @@ object NetworkModule {
                         },
                     )
                 }
-            }.build()
+            }
+            // Last: it answers a Files-app session's requests itself, after
+            // the others have seen them.
+            .addInterceptor(filesAppInterceptor)
+            .build()
 
     @Provides
     @Singleton

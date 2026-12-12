@@ -28,7 +28,7 @@ class SyncWorker
             // Nothing to sync while logged out. Returning success (not retry)
             // matters: the host is unresolvable without credentials, so a retry
             // would spin in backoff until the constraints lapse.
-            if (tokenStore.getCredentials() == null) {
+            if (tokenStore.getAccount() == null) {
                 Timber.d("Sync skipped: not signed in")
                 return Result.success()
             }

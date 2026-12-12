@@ -17,6 +17,12 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Nextcloud's Android-SingleSignOn library is only published here.
+        maven("https://jitpack.io") {
+            content {
+                includeGroup("com.github.nextcloud")
+            }
+        }
     }
 }
 
