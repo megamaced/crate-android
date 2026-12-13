@@ -21,6 +21,8 @@ Features:
   ComicVine (you provide your own API keys)
 * Market values (Discogs for music, PriceCharting for games and comics)
 * Share albums or playlists with other users of your Nextcloud instance
+* Sign in with an account from the Nextcloud Files app, or with your
+  server address
 * Full offline mode — your collection is cached locally and syncs when
   you have a connection
 * Strips EXIF / GPS metadata from uploaded photos before they leave the
