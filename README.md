@@ -43,6 +43,7 @@ There's a manual **Check for updates** button under *Settings → About* that po
 - **Search** — search your own collection or external sources
 - **Sharing** — share collections with other Nextcloud users; view collections shared with you
 - **Offline support** — full offline cache with Room; background delta sync via WorkManager
+- **Sign in with Nextcloud Files** — with the [Nextcloud Files app](https://github.com/nextcloud/android) installed, pick one of its accounts instead of typing a server address. Crate's requests then go through the Files app, and Crate keeps no password of its own. Like signing in with a server address, it needs the account's server to use HTTPS. A server that redirects Crate's API can't be used through the Files app: sign in with its address instead
 - **Owned / Wanted** — track items you own vs. items on your wishlist
 - **Nextcloud-blue Material 3** — themed in Nextcloud's brand colours so the app sits visually alongside the official Nextcloud client suite
 

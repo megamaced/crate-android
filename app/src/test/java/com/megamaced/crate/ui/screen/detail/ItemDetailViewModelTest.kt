@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.megamaced.crate.R
 import com.megamaced.crate.data.api.ApiResult
+import com.megamaced.crate.data.repository.FakeAccountPrefs
 import com.megamaced.crate.data.repository.FakeCrateApiService
 import com.megamaced.crate.domain.model.Category
 import com.megamaced.crate.domain.model.MarketSettings
@@ -24,6 +25,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -32,6 +34,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -82,6 +85,29 @@ class ItemDetailViewModelTest {
         }
 
     @Test
+    fun `a delete the server refuses says so and keeps the item`() =
+        runTest {
+            val media =
+                FakeMediaRepository().apply {
+                    seed(listOf(item(7)))
+                    // OCS 997 in a 200, say: refused without ending the session.
+                    deleteOutcomes += ApiResult.Unauthorised
+                }
+            val vm = newViewModel(media, FakeEnrichmentRepository(), itemId = 7)
+            backgroundScope.launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+
+            vm.delete()
+            advanceUntilIdle()
+
+            val state = vm.uiState.value
+            assertEquals(UiText.Res(R.string.error_not_authorised), state.errorMessage)
+            assertNull(state.activeAction)
+            assertFalse(state.deleted)
+            assertEquals(7L, state.item?.id)
+        }
+
+    @Test
     fun `an uncached item that cannot be found stops loading and says so`() =
         runTest {
             val vm = newViewModel(FakeMediaRepository(), FakeEnrichmentRepository(), itemId = 7)
@@ -117,6 +143,101 @@ class ItemDetailViewModelTest {
         }
 
     @Test
+    fun `an item the server refused can be retried`() =
+        runTest {
+            val media =
+                FakeMediaRepository().apply {
+                    refreshOutcomes += ApiResult.Unauthorised
+                    refreshOutcomes += ApiResult.Success(item(7))
+                }
+            val vm = newViewModel(media, FakeEnrichmentRepository(), itemId = 7)
+
+            vm.uiState.test {
+                var current = awaitItem()
+                while (current.loadError == null) current = awaitItem()
+                assertFalse(current.isLoading)
+                assertEquals(UiText.Res(R.string.error_not_authorised), current.loadError)
+
+                vm.retry()
+                while (current.loadError != null) current = awaitItem()
+                assertTrue(media.refreshOutcomes.isEmpty())
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `a market value waits for the user's currency instead of guessing one`() =
+        runTest {
+            val media = FakeMediaRepository().apply { seed(listOf(item(7))) }
+            val enrichment = FakeEnrichmentRepository()
+            val settings =
+                FakeSettingsRepository(currency = "EUR").apply {
+                    // Opening the screen, then the first fetch, can't read /me.
+                    meOutcomes += ApiResult.NetworkError
+                    meOutcomes += ApiResult.NetworkError
+                }
+            val vm = newViewModel(media, enrichment, itemId = 7, settings = settings)
+            backgroundScope.launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+
+            vm.fetchMarketValue()
+            advanceUntilIdle()
+            assertEquals(emptyList<Pair<Long, String>>(), enrichment.marketValueCalls)
+            assertEquals(UiText.Res(R.string.error_network), vm.uiState.value.errorMessage)
+
+            vm.fetchMarketValue()
+            advanceUntilIdle()
+            assertEquals(listOf(7L to "EUR"), enrichment.marketValueCalls)
+        }
+
+    @Test
+    fun `a cached shared item whose refresh failed offers to try again, and can be edited once it has`() =
+        runTest {
+            val shared = item(7).copy(userId = "bob")
+            val media =
+                FakeMediaRepository().apply {
+                    seed(listOf(shared))
+                    refreshOutcomes += ApiResult.Unauthorised
+                    refreshOutcomes += ApiResult.Success(shared.copy(canWrite = true))
+                }
+            val vm = newViewModel(media, FakeEnrichmentRepository(), itemId = 7, userId = "alice")
+
+            vm.uiState.test {
+                var current = awaitItem()
+                while (current.loadError == null) current = awaitItem()
+                assertEquals(UiText.Res(R.string.error_not_authorised), current.loadError)
+                assertEquals(7L, current.item?.id)
+                assertFalse(current.canWrite)
+
+                vm.retry()
+                while (current.loadError != null || !current.canWrite) current = awaitItem()
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `a market value whose profile the server refuses says so`() =
+        runTest {
+            val media = FakeMediaRepository().apply { seed(listOf(item(7))) }
+            val enrichment = FakeEnrichmentRepository()
+            val settings =
+                FakeSettingsRepository().apply {
+                    meOutcomes += ApiResult.NetworkError
+                    // OCS 997 in a 200, say: refused without ending the session.
+                    meOutcomes += ApiResult.Unauthorised
+                }
+            val vm = newViewModel(media, enrichment, itemId = 7, settings = settings)
+            backgroundScope.launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+
+            vm.fetchMarketValue()
+            advanceUntilIdle()
+
+            assertEquals(UiText.Res(R.string.error_not_authorised), vm.uiState.value.errorMessage)
+            assertTrue(enrichment.marketValueCalls.isEmpty())
+        }
+
+    @Test
     fun `a cached item stays on screen when its refresh fails`() =
         runTest {
             val media =
@@ -136,24 +257,77 @@ class ItemDetailViewModelTest {
             }
         }
 
+    @Test
+    fun `an item is ours when its owner is the server's user id for this account`() =
+        runTest {
+            // Signed in as "alice@example.com", which the server knows as "alice".
+            val media = FakeMediaRepository().apply { seed(listOf(item(7).copy(userId = "alice"))) }
+            val vm = newViewModel(media, FakeEnrichmentRepository(), itemId = 7, userId = "alice")
+
+            vm.uiState.test {
+                var current = awaitItem()
+                while (current.item == null) current = awaitItem()
+                assertTrue(current.isOwner)
+                assertFalse(current.isShared)
+                assertEquals(null, current.sharedByUser)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `another user's item is shared`() =
+        runTest {
+            val media = FakeMediaRepository().apply { seed(listOf(item(7).copy(userId = "bob"))) }
+            val vm = newViewModel(media, FakeEnrichmentRepository(), itemId = 7, userId = "alice")
+
+            vm.uiState.test {
+                var current = awaitItem()
+                while (current.item == null) current = awaitItem()
+                assertTrue(current.isShared)
+                assertFalse(current.isOwner)
+                assertEquals("bob", current.sharedByUser)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `an item counts as shared until the server has named this account`() =
+        runTest {
+            val media = FakeMediaRepository().apply { seed(listOf(item(7).copy(userId = "alice"))) }
+            val accountPrefs = FakeAccountPrefs()
+            val vm = newViewModel(media, FakeEnrichmentRepository(), itemId = 7, accountPrefs = accountPrefs)
+
+            vm.uiState.test {
+                var current = awaitItem()
+                while (current.item == null) current = awaitItem()
+                // Fail closed: owner-only actions stay hidden.
+                assertTrue(current.isShared)
+                assertFalse(current.isOwner)
+
+                accountPrefs.setCurrentUserId("alice")
+                while (!current.isOwner) current = awaitItem()
+                assertFalse(current.isShared)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
     private fun newViewModel(
         media: MediaRepository,
         enrichment: EnrichmentRepository,
         itemId: Long,
+        userId: String = "test",
+        accountPrefs: FakeAccountPrefs = FakeAccountPrefs(userId),
+        settings: SettingsRepository = FakeSettingsRepository(),
     ): ItemDetailViewModel =
         ItemDetailViewModel(
             SavedStateHandle(mapOf("itemId" to itemId)),
             media,
             enrichment,
-            FakeSettingsRepository(),
+            settings,
             FakeCrateApiService(),
-            FakeCurrentSession(),
+            accountPrefs,
             dispatcher,
         )
-}
-
-private class FakeCurrentSession : com.megamaced.crate.data.auth.CurrentSession {
-    override fun loginName(): String? = "test"
 }
 
 private class FakeMediaRepository : MediaRepository {
@@ -196,7 +370,11 @@ private class FakeMediaRepository : MediaRepository {
         draft: MediaItemDraft,
     ): ApiResult<MediaItem> = error("not used")
 
+    /** Outcomes delete gives before deleting the seeded row, in order. */
+    val deleteOutcomes = ArrayDeque<ApiResult<Unit>>()
+
     override suspend fun delete(id: Long): ApiResult<Unit> {
+        deleteOutcomes.removeFirstOrNull()?.let { return it }
         deletedIds += id
         items.value = items.value.filterNot { it.id == id }
         return ApiResult.Success(Unit)
@@ -287,15 +465,20 @@ private fun item(id: Long) =
         updatedAt = null,
     )
 
-private class FakeSettingsRepository : SettingsRepository {
+private class FakeSettingsRepository(
+    private val currency: String = "GBP",
+) : SettingsRepository {
+    /** Outcomes getMe gives before answering with the profile, in order. */
+    val meOutcomes = ArrayDeque<ApiResult<UserProfile>>()
+
     override suspend fun getMe(): ApiResult<UserProfile> =
-        ApiResult.Success(
+        meOutcomes.removeFirstOrNull() ?: ApiResult.Success(
             UserProfile(
                 userId = "test",
                 displayName = "Test",
                 avatarUrl = null,
                 hasDiscogsToken = false,
-                marketCurrency = "GBP",
+                marketCurrency = currency,
                 autoFetchMarketRates = false,
                 autoEnrichOnClick = false,
                 autoEnrichOnImport = false,

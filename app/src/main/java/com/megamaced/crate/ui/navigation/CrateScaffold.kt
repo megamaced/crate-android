@@ -51,6 +51,7 @@ import androidx.navigation.compose.rememberNavController
 import com.megamaced.crate.R
 import com.megamaced.crate.data.auth.AuthState
 import com.megamaced.crate.data.auth.SessionManager
+import com.megamaced.crate.ui.components.FilesAppAccessDialog
 import com.megamaced.crate.ui.components.OfflineBanner
 import com.megamaced.crate.ui.network.LocalIsOnline
 import com.megamaced.crate.util.NetworkMonitor
@@ -87,6 +88,7 @@ fun CrateScaffold(
     val currentDestination = navBackStackEntry?.destination
     val currentTopLevel = navBackStackEntry?.owningTopLevelRoute()
     val authState by sessionManager.authState.collectAsState()
+    val filesAppAccessRevoked by sessionManager.filesAppAccessRevoked.collectAsState()
     val isOnline by networkMonitor.isOnline.collectAsState(initial = true)
 
     DisposableEffect(navController) {
@@ -104,6 +106,13 @@ fun CrateScaffold(
 
             AuthState.Authenticated, AuthState.Unknown -> { /* no-op */ }
         }
+    }
+
+    if (authState == AuthState.Authenticated && filesAppAccessRevoked) {
+        FilesAppAccessDialog(
+            onGranted = sessionManager::onFilesAppAccessGranted,
+            onDismiss = sessionManager::dismissFilesAppAccessPrompt,
+        )
     }
 
     val isOnLogin = currentDestination?.hasRoute(Destination.Login::class) == true

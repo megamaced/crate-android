@@ -1,6 +1,7 @@
 package com.megamaced.crate.data.auth
 
 import com.megamaced.crate.R
+import com.megamaced.crate.testing.unimplemented
 import com.megamaced.crate.util.UiText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -38,7 +39,7 @@ class NextcloudLoginFlowTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        loginFlow = NextcloudLoginFlow()
+        loginFlow = NextcloudLoginFlow(unimplemented())
     }
 
     @After

@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Merged in by the Nextcloud SingleSignOn library, which only uses it
+         below Android 8. Crate needs Android 10, where picking an account
+         from the Files app makes it visible to Crate without it. -->
+    <uses-permission
+        android:name="android.permission.GET_ACCOUNTS"
+        tools:node="remove" />
 
     <uses-feature
         android:name="android.hardware.camera"
@@ -22,8 +29,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Crate"
-        tools:targetApi="37"
-        xmlns:tools="http://schemas.android.com/tools">
+        tools:targetApi="37">
 
         <activity
             android:name=".MainActivity"

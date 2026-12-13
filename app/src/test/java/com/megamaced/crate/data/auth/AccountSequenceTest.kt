@@ -27,7 +27,10 @@ class AccountSequenceTest {
         runTest {
             val sequence = AccountSequence(wipe = { steps += "wipe" })
 
-            val signedIn = sequence.signIn(store = { steps += "store" }, undo = { steps += "undo" })
+            val signedIn = sequence.signIn(store = {
+                steps += "store"
+                true
+            }, undo = { steps += "undo" })
 
             assertTrue(signedIn)
             assertEquals(listOf("wipe", "store"), steps)
@@ -38,7 +41,12 @@ class AccountSequenceTest {
         runTest {
             val sequence = AccountSequence(wipe = { awaitCancellation() })
 
-            val signIn = launch { sequence.signIn(store = { steps += "store" }, undo = { steps += "undo" }) }
+            val signIn = launch {
+                sequence.signIn(store = {
+                    steps += "store"
+                    true
+                }, undo = { steps += "undo" })
+            }
             advanceUntilIdle()
             signIn.cancel() // the process is killed mid-wipe
 
@@ -51,7 +59,12 @@ class AccountSequenceTest {
             val wipeDone = CompletableDeferred<Unit>()
             val sequence = AccountSequence(wipe = { wipeDone.await() })
 
-            val signIn = async { sequence.signIn(store = { steps += "store" }, undo = { steps += "undo" }) }
+            val signIn = async {
+                sequence.signIn(store = {
+                    steps += "store"
+                    true
+                }, undo = { steps += "undo" })
+            }
             advanceUntilIdle()
             SessionGeneration.advance() // sign-out
             wipeDone.complete(Unit)
@@ -70,12 +83,35 @@ class AccountSequenceTest {
                     store = {
                         steps += "store"
                         SessionGeneration.advance() // sign-out doesn't wait for the lock
+                        true
                     },
                     undo = { steps += "undo" },
                 )
 
             assertFalse(signedIn)
             assertEquals(listOf("store", "undo"), steps)
+        }
+
+    @Test
+    fun `a sign-in whose store step stores nothing fails, with nothing to undo`() =
+        runTest {
+            val sequence = AccountSequence(wipe = {})
+
+            val signedIn = sequence.signIn(store = { false }, undo = { steps += "undo" })
+
+            assertFalse(signedIn)
+            assertEquals(emptyList<String>(), steps)
+        }
+
+    @Test
+    fun `a sign-in's generation is the one it claims`() =
+        runTest {
+            val sequence = AccountSequence(wipe = {})
+            val claimed = mutableListOf<Int>()
+
+            sequence.signIn(store = { true }, undo = {}, claim = { SessionGeneration.advance().also { claimed += it } })
+
+            assertEquals(listOf(SessionGeneration.current()), claimed)
         }
 
     @Test

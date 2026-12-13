@@ -2,9 +2,12 @@ package com.megamaced.crate.data.auth
 
 import android.content.Context
 import coil3.SingletonImageLoader
+import com.megamaced.crate.data.api.FilesAppClient
+import com.megamaced.crate.data.api.FilesAppProblem
 import com.megamaced.crate.data.db.CrateDatabase
 import com.megamaced.crate.data.prefs.UserPreferences
 import com.megamaced.crate.sync.SyncScheduler
+import com.megamaced.crate.util.UiText
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,7 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Dispatcher
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,9 +38,26 @@ class SessionManager
         private val userPreferences: UserPreferences,
         private val database: CrateDatabase,
         private val syncScheduler: SyncScheduler,
-    ) {
+        private val filesAppClient: FilesAppClient,
+        calls: Dispatcher,
+    ) : SessionSignals,
+        LoginSession {
         private val _authState = MutableStateFlow<AuthState>(AuthState.Unknown)
         val authState: StateFlow<AuthState> = _authState.asStateFlow()
+
+        private val _signOutReason = MutableStateFlow<UiText?>(null)
+        override val signOutReason: StateFlow<UiText?> = _signOutReason.asStateFlow()
+
+        // The account, epoch and Files app grant requests see, and what their
+        // reports do to them. Every change cancels the app's calls in flight.
+        private val state = SessionState(tokenStore, cancelCalls = calls::cancelAll)
+
+        /**
+         * True while the Nextcloud Files app refuses this Files-app session's
+         * grant. Granting access again ([onFilesAppAccessGranted]) restores
+         * the session as it was, local data included.
+         */
+        val filesAppAccessRevoked: StateFlow<Boolean> = state.filesAppAccessRevoked
 
         // Application-scoped — SessionManager is @Singleton so this lives
         // for the process lifetime. Used to fire-and-forget the DataStore
@@ -48,7 +68,8 @@ class SessionManager
         private val sequence = AccountSequence(wipe = ::wipeAccountData)
 
         /**
-         * The session generation, bumped on every sign-in and sign-out (see
+         * The session as a request starting now sees it. Its epoch is the
+         * session generation, bumped on every sign-in and sign-out (see
          * [SessionGeneration]).
          *
          * The clean-up on logout is asynchronous and a request in flight when
@@ -58,29 +79,44 @@ class SessionManager
          * in by the time it lands; and a stale success writes the previous
          * account's data into the next one's cache.
          */
-        fun currentEpoch(): Int = SessionGeneration.current()
+        override fun snapshot(): SessionSnapshot = state.snapshot()
 
         init {
             refreshState()
         }
 
         fun refreshState() {
-            _authState.value = if (tokenStore.getCredentials() != null) {
+            _authState.value = if (tokenStore.getAccount() != null) {
                 AuthState.Authenticated
             } else {
                 AuthState.Unauthenticated
             }
         }
 
-        fun logout() {
-            val myEpoch = SessionGeneration.advance()
-            tokenStore.clear()
-            _authState.value = AuthState.Unauthenticated
-            // Stop the background sync too. Without this the periodic and
-            // foreground workers keep firing against an unresolvable
-            // placeholder host and burn exponential-backoff retries forever.
-            syncScheduler.cancelSync()
-            scope.launch { sequence.forget(myEpoch) }
+        /**
+         * Ends the session. [reason] is why, when the user didn't ask for it:
+         * the sign-in screen explains it.
+         */
+        fun logout(reason: UiText? = null) {
+            state.end()?.let { ended(SessionEnd(it, reason)) }
+        }
+
+        /** Carries out what follows a session's [end], unless a newer sign-in or sign-out has taken over. */
+        private fun ended(end: SessionEnd) {
+            state.afterTransition(end.epoch) {
+                // A Files-app session leaves nothing on the server to revoke:
+                // the grant is the Files app's. Only the token it gave this
+                // app goes.
+                filesAppClient.forget()
+                _signOutReason.value = end.reason
+                // Stop the background sync too. Without this the periodic and
+                // foreground workers keep firing against an unresolvable
+                // placeholder host and burn exponential-backoff retries forever.
+                syncScheduler.cancelSync()
+                // Last: it opens the sign-in screen, once nothing is left to clean up.
+                _authState.value = AuthState.Unauthenticated
+            }
+            scope.launch { sequence.forget(end.epoch) }
         }
 
         /**
@@ -118,47 +154,110 @@ class SessionManager
          * silently fail to reach, or when a sign-out or another sign-in took
          * over while the wipe ran (see [AccountSequence.signIn]).
          */
-        suspend fun onLoginSuccess(
+        override suspend fun onLoginSuccess(
             host: String,
             loginName: String,
             appPassword: String,
         ): Boolean {
-            val parsed = host.toHttpUrlOrNull() ?: return false
+            val base = baseUrl(host) ?: return false
             if (loginName.isBlank() || appPassword.isBlank()) return false
+            return startSession(StoredAccount.AppPassword(base, loginName, appPassword))
+        }
+
+        /**
+         * [onLoginSuccess] for an account picked from the Nextcloud Files app,
+         * which then carries the session's requests. False too when the grant
+         * the account was picked with is gone by the time it is stored (see
+         * [SessionState.start]); picking it again gives a new one.
+         */
+        override suspend fun onFilesAppLoginSuccess(account: StoredAccount.FilesApp): Boolean {
+            val base = baseUrl(account.host) ?: return false
+            if (account.accountName.isBlank() || account.userId.isBlank() || account.accountType.isBlank()) return false
+            return startSession(account.copy(host = base))
+        }
+
+        /**
+         * Forgets the token the Files app granted for [account], picked and
+         * then refused at sign-in. There is nothing to revoke on the server,
+         * since the grant is the Files app's. A token kept under the signed-in
+         * session's account name stays (see [SessionState.afterRefusal]).
+         */
+        override suspend fun onFilesAppLoginRefused(account: StoredAccount.FilesApp) {
+            withContext(Dispatchers.IO) {
+                state.afterRefusal(account) { filesAppClient.forget(account) }
+            }
+        }
+
+        private suspend fun startSession(account: StoredAccount): Boolean {
+            var epoch = 0
             val signedIn =
                 withContext(Dispatchers.IO) {
                     sequence.signIn(
+                        claim = state::claim,
                         store = {
-                            // Keep any base path (subdirectory installs) but drop
-                            // the trailing slash HttpUrl always renders, so
-                            // HostInterceptor can concatenate.
-                            tokenStore.saveCredentials(parsed.toString().trimEnd('/'), loginName, appPassword)
-                            _authState.value = AuthState.Authenticated
+                            state.start(
+                                account,
+                                // The grant the account was picked with, still there.
+                                granted = { account !is StoredAccount.FilesApp || filesAppClient.holdsGrantFor(account) },
+                                publish = {
+                                    epoch = SessionGeneration.current()
+                                    _signOutReason.value = null
+                                    _authState.value = AuthState.Authenticated
+                                },
+                            )
                         },
                         undo = {
-                            tokenStore.clear()
+                            state.discard()
                             _authState.value = AuthState.Unauthenticated
                         },
                     )
                 }
             if (!signedIn) return false
             scope.launch {
-                syncScheduler.ensurePeriodicSync()
-                syncScheduler.syncNow()
+                state.afterTransition(epoch) {
+                    syncScheduler.ensurePeriodicSync()
+                    syncScheduler.syncNow()
+                }
             }
             return true
         }
 
         /**
-         * Signs out in response to a 401 — but only if [requestEpoch], captured
-         * when the request was issued, is still the live session. A response
-         * that belongs to a session the user has already left says nothing
-         * about the one they are in now.
+         * Signs out in response to a 401, but only while [session], the one
+         * the request was made in, is still the live session and grant. A
+         * response that belongs to a session the user has already left says
+         * nothing about the one they are in now.
          */
-        fun onUnauthorised(requestEpoch: Int) {
-            if (SessionGeneration.current() != requestEpoch) {
-                return
-            }
-            logout()
+        override fun onUnauthorised(session: SessionSnapshot) {
+            state.onUnauthorised(session)?.let(::ended)
+        }
+
+        /** Acts on a request the Nextcloud Files app couldn't carry; see [SessionState.onFilesAppProblem]. */
+        override fun onFilesAppProblem(
+            session: SessionSnapshot,
+            problem: FilesAppProblem,
+        ) {
+            state.onFilesAppProblem(session, problem)?.let(::ended)
+        }
+
+        /**
+         * The Files app granted access again, to [account]. False, changing
+         * nothing, unless it is the signed-in account; see
+         * [SessionState.onFilesAppAccessGranted].
+         */
+        fun onFilesAppAccessGranted(account: StoredAccount.FilesApp): Boolean {
+            val epoch = SessionGeneration.current()
+            if (!state.onFilesAppAccessGranted(account)) return false
+            state.afterTransition(epoch) { syncScheduler.syncNow() }
+            return true
+        }
+
+        /** Puts the request for access away until a request is refused again. */
+        fun dismissFilesAppAccessPrompt() {
+            state.dismissFilesAppAccessPrompt()
+        }
+
+        override fun clearSignOutReason() {
+            _signOutReason.value = null
         }
     }

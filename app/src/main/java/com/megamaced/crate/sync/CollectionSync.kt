@@ -1,6 +1,7 @@
 package com.megamaced.crate.sync
 
 import com.megamaced.crate.data.api.ApiResult
+import com.megamaced.crate.data.api.FILES_APP_NOT_RESPONDING_CODE
 import com.megamaced.crate.data.auth.SessionGeneration
 import com.megamaced.crate.data.auth.StaleSessionException
 import com.megamaced.crate.data.prefs.SyncStatePrefs
@@ -108,8 +109,14 @@ class CollectionSync
                     // exponential backoff until the constraints lapse. Code -1
                     // is apiCall's catch-all for a parse or unexpected failure
                     // — a truncated body, a captive-portal HTML page — which is
-                    // transient, so it belongs with the retryable set.
-                    if (result.code in 500..599 || result.code == 408 || result.code == 429 || result.code == -1) {
+                    // transient, so it belongs with the retryable set, as does a
+                    // Nextcloud Files app that didn't answer in time.
+                    if (result.code in 500..599 ||
+                        result.code == 408 ||
+                        result.code == 429 ||
+                        result.code == -1 ||
+                        result.code == FILES_APP_NOT_RESPONDING_CODE
+                    ) {
                         Outcome.Retry
                     } else {
                         Outcome.Failed

@@ -1,6 +1,7 @@
 package com.megamaced.crate.ui.screen.addedit
 
 import androidx.lifecycle.SavedStateHandle
+import com.megamaced.crate.R
 import com.megamaced.crate.data.api.ApiResult
 import com.megamaced.crate.data.api.dto.OpenLibraryResultDto
 import com.megamaced.crate.data.prefs.CreateReceipts
@@ -18,6 +19,7 @@ import com.megamaced.crate.domain.repository.MediaRepository
 import com.megamaced.crate.domain.repository.SettingsRepository
 import com.megamaced.crate.util.MAX_PICKED_IMAGE_BYTES
 import com.megamaced.crate.util.PickedImageReader
+import com.megamaced.crate.util.UiText
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -266,6 +268,83 @@ class AddEditViewModelTest {
             assertEquals("", media.created.single().country)
         }
 
+    // -- Editing ---------------------------------------------------------------
+
+    @Test
+    fun `an item that didn't load can't be saved over until it has`() =
+        runTest {
+            val media = RecordingMediaRepository().apply { refreshOutcomes += ApiResult.NetworkError }
+            val vm = newViewModel(handle = editing(7L), media = media)
+            advanceUntilIdle()
+            assertEquals(UiText.Res(R.string.error_network), vm.uiState.value.loadError)
+
+            // Whatever reaches the form, nothing goes out over the item.
+            vm.onTitleChange("Typed over")
+            vm.onArtistChange("Radiohead")
+            vm.onFormatChange("Vinyl")
+            assertFalse(vm.uiState.value.canSave)
+            vm.save()
+            advanceUntilIdle()
+            assertTrue(media.updatedIds.isEmpty())
+
+            vm.retryLoad()
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.loadError)
+            assertEquals("OK Computer", vm.uiState.value.title)
+            // Loaded, trying again changes nothing the user has typed since.
+            vm.onTitleChange("OK Computer OKNOTOK")
+            vm.retryLoad()
+            advanceUntilIdle()
+            assertEquals("OK Computer OKNOTOK", vm.uiState.value.title)
+
+            vm.save()
+            advanceUntilIdle()
+            assertEquals(listOf(7L), media.updatedIds)
+        }
+
+    @Test
+    fun `a form parked after its item failed to load is fetched again, not saved over the item`() =
+        runTest {
+            val media = RecordingMediaRepository().apply { refreshOutcomes += ApiResult.NetworkError }
+            // What an earlier version parked once it had opened the form after
+            // a failed load and the user had filled it in: loading over, the
+            // required fields set, and nothing to say the item ever loaded.
+            val parked =
+                """{"isEditing":true,"editingItemId":7,"initialLoading":false,"title":"Typed over",""" +
+                    """"artist":"Radiohead","format":"Vinyl"}"""
+            val vm = newViewModel(handle = editing(7L, parked = parked, loaded = false), media = media)
+
+            assertTrue("the form stays closed", vm.uiState.value.initialLoading)
+            assertEquals("", vm.uiState.value.title)
+            advanceUntilIdle()
+            assertEquals(listOf(7L), media.refreshedIds)
+            assertNotNull(vm.uiState.value.loadError)
+            assertFalse(vm.uiState.value.canSave)
+            vm.save()
+            advanceUntilIdle()
+            assertTrue(media.updatedIds.isEmpty())
+        }
+
+    @Test
+    fun `an edit form survives process death once its item has loaded`() =
+        runTest {
+            val handle = editing(7L)
+            val media = RecordingMediaRepository()
+            val first = newViewModel(handle = handle, media = media)
+            advanceUntilIdle()
+            first.onTitleChange("OK Computer OKNOTOK")
+            assertEquals(listOf(7L), media.refreshedIds)
+
+            val restored = newViewModel(handle = handle, media = media)
+            advanceUntilIdle()
+
+            assertEquals("OK Computer OKNOTOK", restored.uiState.value.title)
+            assertEquals("not fetched over what the user typed", listOf(7L), media.refreshedIds)
+            restored.save()
+            advanceUntilIdle()
+            assertEquals(listOf(7L), media.updatedIds)
+        }
+
     // -- Rating ---------------------------------------------------------------
 
     @Test
@@ -302,10 +381,10 @@ class AddEditViewModelTest {
         }
 
     @Test
-    fun `a form parked by a version without ratings saves without clearing the rating`() =
+    fun `a restored form without rating fields saves without clearing the rating`() =
         runTest {
             val media = RecordingMediaRepository(storedRating = 4)
-            // What the form held before ratings existed: no rating fields.
+            // A loaded form parked with no rating fields, as before ratings existed.
             val parked = """{"isEditing":true,"editingItemId":7,"title":"OK Computer","artist":"Radiohead","format":"Vinyl"}"""
             val vm = newViewModel(handle = editing(7L, parked = parked), media = media)
             advanceUntilIdle()
@@ -313,6 +392,7 @@ class AddEditViewModelTest {
             vm.save()
             advanceUntilIdle()
 
+            assertTrue("restored, not fetched again", media.refreshedIds.isEmpty())
             assertNull(media.created.single().rating)
         }
 
@@ -683,15 +763,20 @@ class AddEditViewModelTest {
         vm.onFormatChange("Vinyl")
     }
 
-    /** Nav args for editing item [id], with [parked] as the form saved across process death. */
+    /**
+     * Nav args for editing item [id], with [parked] as the form saved across
+     * process death, recorded as one its item had [loaded] into.
+     */
     private fun editing(
         id: Long,
         parked: String? = null,
+        loaded: Boolean = parked != null,
     ): SavedStateHandle =
         SavedStateHandle(
             buildMap {
                 put("itemId", id)
                 if (parked != null) put("add_edit_form", parked)
+                if (loaded) put("add_edit_loaded_item", id)
             },
         )
 
@@ -812,7 +897,16 @@ private class RecordingMediaRepository(
         offset: Int,
     ): ApiResult<MediaRepository.RefreshResult> = ApiResult.Success(MediaRepository.RefreshResult(0, limit, offset, 0))
 
-    override suspend fun refreshSingle(id: Long): ApiResult<MediaItem> = ApiResult.Success(savedItem(id, storedRating))
+    /** Outcomes refreshSingle gives before answering with the item, in order. */
+    val refreshOutcomes = ArrayDeque<ApiResult<MediaItem>>()
+
+    /** Every item refreshSingle was asked for, in order. */
+    val refreshedIds = mutableListOf<Long>()
+
+    override suspend fun refreshSingle(id: Long): ApiResult<MediaItem> {
+        refreshedIds += id
+        return refreshOutcomes.removeFirstOrNull() ?: ApiResult.Success(savedItem(id, storedRating))
+    }
 
     override suspend fun create(draft: MediaItemDraft): ApiResult<MediaItem> {
         createGate?.await()

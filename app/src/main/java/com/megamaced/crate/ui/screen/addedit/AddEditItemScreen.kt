@@ -41,6 +41,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +63,7 @@ import com.megamaced.crate.domain.model.Category
 import com.megamaced.crate.domain.model.Status
 import com.megamaced.crate.ui.components.ArtworkImage
 import com.megamaced.crate.ui.components.ArtworkSize
+import com.megamaced.crate.ui.components.EmptyState
 import com.megamaced.crate.ui.components.LoadingState
 import com.megamaced.crate.ui.components.PhotoImage
 import com.megamaced.crate.ui.components.RatingInput
@@ -179,7 +181,18 @@ fun AddEditItemScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
-        if (state.initialLoading) {
+        val loadError = state.loadError
+        if (loadError != null) {
+            EmptyState(
+                title = loadError.resolve(),
+                modifier = Modifier.padding(innerPadding),
+                action = {
+                    TextButton(onClick = viewModel::retryLoad) {
+                        Text(stringResource(R.string.action_retry))
+                    }
+                },
+            )
+        } else if (state.initialLoading) {
             LoadingState(modifier = Modifier.padding(innerPadding))
         } else {
             FormContent(

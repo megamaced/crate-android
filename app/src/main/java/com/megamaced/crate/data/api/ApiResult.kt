@@ -53,8 +53,19 @@ const val CRATE_UNAVAILABLE_CODE = -4
 /** OCS `meta.statuscode` for a route no app provides. */
 const val OCS_NO_SUCH_ROUTE = 998
 
+/**
+ * [ApiResult.HttpError.code] when the Nextcloud Files app, which carries a
+ * Files-app session's requests, didn't connect in time. Usually battery
+ * restrictions on the Files app; worth trying again.
+ */
+const val FILES_APP_NOT_RESPONDING_CODE = -5
+
+/** [ApiResult.HttpError.code] when the Nextcloud Files app is too old to carry a request. */
+const val FILES_APP_OUTDATED_CODE = -6
+
 /** Every [ApiResult.HttpError.code] that never reached the HTTP layer. */
-val NON_HTTP_FAILURE_CODES = setOf(PARSE_FAILURE_CODE, MALFORMED_RESPONSE_CODE)
+val NON_HTTP_FAILURE_CODES =
+    setOf(PARSE_FAILURE_CODE, MALFORMED_RESPONSE_CODE, FILES_APP_NOT_RESPONDING_CODE, FILES_APP_OUTDATED_CODE)
 
 sealed interface ApiResult<out T> {
     data class Success<T>(
@@ -104,6 +115,8 @@ fun ApiResult.HttpError.toUiText(): UiText =
         code == MALFORMED_RESPONSE_CODE -> UiText.Res(R.string.error_unexpected_response)
         code == IMAGE_NOT_SANITISED_CODE -> UiText.Res(R.string.error_image_not_sanitised)
         code == CRATE_UNAVAILABLE_CODE -> UiText.Res(R.string.error_crate_unavailable)
+        code == FILES_APP_NOT_RESPONDING_CODE -> UiText.Res(R.string.error_files_app_not_responding)
+        code == FILES_APP_OUTDATED_CODE -> UiText.Res(R.string.error_files_app_outdated)
         else -> UiText.Res(R.string.error_server, listOf(code))
     }
 
@@ -153,6 +166,20 @@ suspend inline fun <T> apiCall(crossinline block: suspend () -> T): ApiResult<T>
             401, 997 -> ApiResult.Unauthorised
             OCS_NO_SUCH_ROUTE -> ApiResult.HttpError(CRATE_UNAVAILABLE_CODE, null)
             else -> ApiResult.HttpError(e.statusCode, e.message)
+        }
+    } catch (e: FilesAppException) {
+        Timber.w(e, "Nextcloud Files couldn't carry the request")
+        when (e.problem) {
+            FilesAppProblem.NotResponding -> ApiResult.HttpError(FILES_APP_NOT_RESPONDING_CODE, null)
+
+            FilesAppProblem.Outdated -> ApiResult.HttpError(FILES_APP_OUTDATED_CODE, null)
+
+            // The session has been told (see AuthInterceptor) and either signs
+            // out or asks for access again.
+            FilesAppProblem.NotInstalled,
+            FilesAppProblem.AccountMissing,
+            FilesAppProblem.AccessRevoked,
+            -> ApiResult.Unauthorised
         }
     } catch (e: IOException) {
         Timber.w(e, "Network error")

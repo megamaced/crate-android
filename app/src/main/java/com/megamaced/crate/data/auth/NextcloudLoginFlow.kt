@@ -1,6 +1,10 @@
 package com.megamaced.crate.data.auth
 
 import com.megamaced.crate.R
+import com.megamaced.crate.data.api.FilesAppClient
+import com.megamaced.crate.data.api.FilesAppException
+import com.megamaced.crate.data.api.FilesAppInterceptor
+import com.megamaced.crate.data.api.FilesAppProblem
 import com.megamaced.crate.data.api.OCS_NO_SUCH_ROUTE
 import com.megamaced.crate.util.UiText
 import kotlinx.coroutines.NonCancellable
@@ -71,10 +75,25 @@ enum class CrateAvailability {
     Unknown,
 }
 
+/** What signing in with an account picked from the Nextcloud Files app would meet. */
+internal sealed interface FilesAccountCheck {
+    /** Crate answered for the account. */
+    data object Usable : FilesAccountCheck
+
+    /** The server couldn't be asked; a sign-in doesn't wait for it. */
+    data object Inconclusive : FilesAccountCheck
+
+    data class Refused(
+        val reason: UiText,
+    ) : FilesAccountCheck
+}
+
 @Singleton
 class NextcloudLoginFlow
     @Inject
-    constructor() {
+    constructor(
+        private val filesAppClient: FilesAppClient,
+    ) {
         // Redirects are followed by hand (executeWithinOrigin), never by
         // OkHttp: a 307 or 308 re-sends the POST body, and the poll's body is
         // the flow token, which can be exchanged once for an app password.
@@ -84,6 +103,14 @@ class NextcloudLoginFlow
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .build()
+
+        // For the Files-app account check: requests the Files app carries.
+        private val viaFilesApp by lazy {
+            client
+                .newBuilder()
+                .addInterceptor(FilesAppInterceptor(filesAppClient))
+                .build()
+        }
 
         private val json = Json { ignoreUnknownKeys = true }
 
@@ -243,7 +270,7 @@ class NextcloudLoginFlow
          * ([com.megamaced.crate.data.api.CRATE_UNAVAILABLE_CODE]).
          */
         internal suspend fun checkCrate(result: LoginFlowResult): CrateAvailability {
-            val request = ocsRequest(result, "/ocs/v2.php/apps/crate/api/v1/me")
+            val request = ocsRequest(result, CRATE_ME_PATH)
                 ?.get()
                 ?.build()
                 ?: return CrateAvailability.Unknown
@@ -264,6 +291,101 @@ class NextcloudLoginFlow
             } catch (e: IOException) {
                 Timber.w(e, "Crate availability check failed")
                 CrateAvailability.Unknown
+            }
+        }
+
+        /**
+         * Why an account picked from the Nextcloud Files app should not be
+         * signed in, or null when it can be (see [checkFilesAccount]).
+         * Main-safe, like [refusalFor].
+         */
+        suspend fun refusalFor(account: StoredAccount.FilesApp): UiText? =
+            (checkFilesAccount(account) as? FilesAccountCheck.Refused)?.reason
+
+        /**
+         * Whether [account] can sign in: over HTTPS only, and with Crate's
+         * `me` endpoint, asked through the Files app as the account, giving a
+         * valid OCS answer. Nothing less shows that the Files app's grant
+         * works and that Crate is there: anything in front of the server can
+         * answer 2xx, a proxy's sign-in page included. What the server or the
+         * Files app refuses is [FilesAccountCheck.Refused]. Only a check that
+         * couldn't be made (the Files app not responding, no network, a 5xx
+         * from the server, the deadline passing) is
+         * [FilesAccountCheck.Inconclusive], which doesn't hold up the sign-in.
+         */
+        internal suspend fun checkFilesAccount(account: StoredAccount.FilesApp): FilesAccountCheck {
+            val url = "${account.host.trimEnd('/')}$CRATE_ME_PATH".toHttpUrlOrNull()
+            if (url?.isHttps != true) return FilesAccountCheck.Refused(UiText.Res(R.string.login_error_files_account_not_https))
+            val request =
+                Request
+                    .Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .tag(SessionSnapshot::class.java, SessionSnapshot.beforeSignIn(account))
+                    .build()
+            return try {
+                viaFilesApp.newCall(request).awaitWithinDeadline { response ->
+                    filesAccountCheck(response.code, response.body.string())
+                } ?: FilesAccountCheck.Inconclusive.also { Timber.w("Files account check timed out") }
+            } catch (e: FilesAppException) {
+                Timber.w(e, "Files account check refused")
+                when (e.problem) {
+                    FilesAppProblem.NotResponding -> {
+                        FilesAccountCheck.Inconclusive
+                    }
+
+                    FilesAppProblem.Outdated -> {
+                        FilesAccountCheck.Refused(UiText.Res(R.string.error_files_app_outdated))
+                    }
+
+                    FilesAppProblem.NotInstalled,
+                    FilesAppProblem.AccountMissing,
+                    FilesAppProblem.AccessRevoked,
+                    -> {
+                        FilesAccountCheck.Refused(UiText.Res(R.string.login_error_files_access_refused))
+                    }
+                }
+            } catch (e: IOException) {
+                Timber.w(e, "Files account check failed")
+                FilesAccountCheck.Inconclusive
+            }
+        }
+
+        private fun filesAccountCheck(
+            code: Int,
+            body: String,
+        ): FilesAccountCheck {
+            val status = ocsStatusCode(body)
+            return when {
+                code in HTTP_SUCCESS && status in OCS_SUCCESS -> {
+                    FilesAccountCheck.Usable
+                }
+
+                status == OCS_NO_SUCH_ROUTE -> {
+                    FilesAccountCheck.Refused(UiText.Res(R.string.login_error_crate_missing))
+                }
+
+                code == HTTP_UNAUTHORIZED -> {
+                    FilesAccountCheck.Refused(UiText.Res(R.string.login_error_files_account_unauthorised))
+                }
+
+                // Nextcloud Files doesn't follow redirects; Login Flow sign-in does.
+                code in HTTP_REDIRECT -> {
+                    FilesAccountCheck.Refused(UiText.Res(R.string.login_error_files_redirected))
+                }
+
+                // Down for maintenance, or failing: no answer about the account.
+                code in HTTP_SERVER_ERROR -> {
+                    FilesAccountCheck.Inconclusive
+                }
+
+                code in HTTP_SUCCESS -> {
+                    FilesAccountCheck.Refused(UiText.Res(R.string.error_unexpected_response))
+                }
+
+                else -> {
+                    FilesAccountCheck.Refused(UiText.Res(R.string.login_error_server_returned, listOf(code)))
+                }
             }
         }
 
@@ -434,6 +556,14 @@ class NextcloudLoginFlow
             private const val HTTP_TEMPORARY_REDIRECT = 307
             private const val HTTP_PERMANENT_REDIRECT = 308
             private const val CHECK_TIMEOUT_SECONDS = 10L
+            private const val CRATE_ME_PATH = "/ocs/v2.php/apps/crate/api/v1/me"
+            private const val HTTP_UNAUTHORIZED = 401
+            private val HTTP_SUCCESS = 200..299
+            private val HTTP_REDIRECT = 300..399
+            private val HTTP_SERVER_ERROR = 500..599
+
+            // OCS v1 and v2 success codes.
+            private val OCS_SUCCESS = setOf(100, 200)
         }
     }
 
