@@ -1,0 +1,5 @@
+With the Nextcloud Files app installed, you can sign in by picking one
+of its accounts instead of typing a server address. Item ownership now
+works for logins that differ from the Nextcloud user id. The editor no
+longer saves over an item it couldn't load, and a server without the
+Crate app now says so instead of "Invalid query".
