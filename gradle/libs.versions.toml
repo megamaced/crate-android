@@ -22,7 +22,7 @@ tink = "1.24.0"
 exifInterface = "1.4.2"
 
 # DI
-hilt = "2.60.1"
+hilt = "2.61"
 
 # Networking
 retrofit = "3.0.0"
