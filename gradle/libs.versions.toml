@@ -30,7 +30,7 @@ okhttp = "5.5.1"
 kotlinxSerialization = "1.13.0"
 
 # Image loading
-coil = "3.6.3"
+coil = "3.7.0"
 
 # Barcode
 zxingEmbedded = "4.3.0"
