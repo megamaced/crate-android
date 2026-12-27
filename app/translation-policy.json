@@ -1,6 +1,6 @@
 {
   "minimumCompletionPercent": 80,
-  "enabledLocales": ["en"],
+  "enabledLocales": ["en", "fr"],
   "criticalResourcePatterns": {
     "Sign-in": ["login_*"],
     "Navigation": ["nav_*", "category_*", "status_*"],

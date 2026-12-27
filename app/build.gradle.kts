@@ -29,7 +29,11 @@ val publishedLocales = (translationPolicy["enabledLocales"] as List<*>).map { it
 
 android {
     namespace = "com.megamaced.crate"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.megamaced.crate"
