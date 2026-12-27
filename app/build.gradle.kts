@@ -39,8 +39,8 @@ android {
         applicationId = "com.megamaced.crate"
         minSdk = 29
         targetSdk = 37
-        versionCode = 39
-        versionName = "1.25.0"
+        versionCode = 40
+        versionName = "1.26.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
