@@ -1,0 +1,5 @@
+Crate is now available in French. Thank you to the volunteers who
+translated and tested it. It follows your phone's language, and on
+Android 13 and newer you can also choose it under Settings > Apps >
+Crate > Language. This release also updates the libraries behind the
+interface, images and Android 37.1 support.
