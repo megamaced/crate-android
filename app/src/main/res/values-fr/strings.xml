@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name" translatable="false">Crate</string>
     <string name="error_network">Impossible de joindre le serveur.</string>
     <string name="error_server">Erreur du serveur (%1$d).</string>
     <string name="error_unexpected_response">Réponse inattendue du serveur.</string>
@@ -42,11 +41,6 @@
     <string name="category_music">Musique</string>
     <string name="status_owned">Possédé</string>
     <string name="status_wanted">Souhaité</string>
-    <string name="provider_music" translatable="false">Discogs</string>
-    <string name="provider_films" translatable="false">TMDB</string>
-    <string name="provider_books" translatable="false">Open Library</string>
-    <string name="provider_games" translatable="false">RAWG</string>
-    <string name="provider_comics" translatable="false">ComicVine</string>
     <string name="field_artist_music">Artiste</string>
     <string name="field_artist_films">Réalisateur</string>
     <string name="field_artist_books">Auteur</string>
@@ -113,10 +107,12 @@
     <string name="rating_none">Non noté</string>
     <plurals name="rating_stars">
         <item quantity="one">%1$d étoile</item>
+        <item quantity="many">%1$d étoiles</item>
         <item quantity="other">%1$d étoiles</item>
     </plurals>
     <plurals name="rating_summary">
         <item quantity="one">%1$d sur %2$d étoile</item>
+        <item quantity="many">%1$d sur %2$d étoiles</item>
         <item quantity="other">%1$d sur %2$d étoiles</item>
     </plurals>
     <string name="date_bucket_today">Aujourd\'hui</string>
@@ -129,6 +125,7 @@
     <string name="date_bucket_last_year">L\'année dernière</string>
     <plurals name="item_count">
         <item quantity="one">%1$d élément</item>
+        <item quantity="many">%1$d éléments</item>
         <item quantity="other">%1$d éléments</item>
     </plurals>
     <string name="offline_banner">Hors ligne — affichage des éléments en cache. Les modifications sont désactivées.</string>
@@ -142,14 +139,14 @@
     <string name="collection_empty_subtitle">Tirez pour actualiser ou ajoutez un élément avec le bouton + de l\'écran suivant.</string>
     <string name="collection_empty_wanted_title">Votre liste de souhaits est vide.</string>
     <string name="collection_empty_wanted_subtitle">Les éléments enregistrés comme souhaités apparaissent ici.</string>
-    <string name="collection_empty_filtered_collection">Aucun élément %1$s dans votre collection.</string>
-    <string name="collection_empty_filtered_wanted">Aucun élément %1$s dans votre liste de souhaits.</string>
+    <string name="collection_empty_filtered_collection">Aucun élément de votre collection ne correspond aux filtres suivants : %1$s.</string>
+    <string name="collection_empty_filtered_wanted">Aucun élément de votre liste de souhaits ne correspond aux filtres suivants : %1$s.</string>
     <string name="collection_clear_filters">Effacer les filtres</string>
     <string name="collection_category_button">Catégorie : %1$s</string>
     <string name="collection_status_owned_a11y">Affichage des éléments possédés. Passer à la liste de souhaits</string>
     <string name="collection_status_wanted_a11y">Affichage des éléments souhaités. Passer à la collection</string>
     <string name="category_option_selected">"%1$s  ✓"</string>
-    <string name="collection_share_category">Partager %1$s…</string>
+    <string name="collection_share_category">Partager la catégorie « %1$s »…</string>
     <string name="collection_share_library">Partager toute la bibliothèque…</string>
     <string name="collection_view_switch_to_list">Passer à la vue liste</string>
     <string name="collection_view_switch_to_card">Passer à la vue cartes</string>
@@ -158,6 +155,7 @@
     <string name="collection_chip_all_a11y">Afficher tous les éléments (%1$d)</string>
     <plurals name="collection_chip_format_a11y">
         <item quantity="one">Filtrer par %1$s (%2$d élément)</item>
+        <item quantity="many">Filtrer par %1$s (%2$d éléments)</item>
         <item quantity="other">Filtrer par %1$s (%2$d éléments)</item>
     </plurals>
     <string name="collection_row_a11y">%1$s par %2$s</string>
@@ -195,8 +193,8 @@
     <string name="detail_more_from_your_crate">Plus de votre Crate</string>
     <string name="detail_if_you_like_this">Si vous aimez…</string>
     <string name="detail_photo_a11y">Photo %1$d</string>
-    <string name="detail_genre_filter_a11y">Afficher tous les éléments %1$s</string>
-    <string name="detail_format_filter_a11y">Afficher tous les éléments %1$s</string>
+    <string name="detail_genre_filter_a11y">Afficher tous les éléments du genre « %1$s »</string>
+    <string name="detail_format_filter_a11y">Afficher tous les éléments au format « %1$s »</string>
     <string name="detail_decade_filter_a11y">Afficher tous les éléments des années %1$d</string>
     <string name="recommendation_via_source">via %1$s</string>
     <string name="photos_section">Photos</string>
@@ -267,12 +265,6 @@
     <string name="format_name_limited_series">Série limitée</string>
     <string name="format_name_omnibus">Omnibus</string>
     <string name="format_name_compendium">Compendium</string>
-    <string name="format_group_sony" translatable="false">Sony</string>
-    <string name="format_group_microsoft" translatable="false">Microsoft</string>
-    <string name="format_group_nintendo" translatable="false">Nintendo</string>
-    <string name="format_group_sega" translatable="false">Sega</string>
-    <string name="format_group_atari" translatable="false">Atari</string>
-    <string name="format_group_snk" translatable="false">SNK</string>
     <string name="external_search_title">Rechercher sur %1$s</string>
     <string name="external_search_query_label">Requête de recherche</string>
     <string name="external_search_no_results">Aucun résultat.</string>
@@ -313,7 +305,7 @@
     <string name="share_item_title">Partager l\'élément</string>
     <string name="share_playlist_title">Partager la playlist</string>
     <string name="share_library_title">Partager toute la bibliothèque</string>
-    <string name="share_category_title">Partager %1$s</string>
+    <string name="share_category_title">Partager la catégorie « %1$s »</string>
     <string name="share_allow_editing">Autoriser la modification</string>
     <string name="share_permission_write">Peut ajouter et modifier des éléments. Ne peut pas les supprimer ni les partager à nouveau.</string>
     <string name="share_permission_read">Lecture seule — peut consulter mais ne peut rien modifier.</string>
@@ -333,15 +325,16 @@
     <string name="shared_by_owner">Partagé par %1$s</string>
     <plurals name="shared_from_owner_count">
         <item quantity="one">de %1$d personne</item>
+        <item quantity="many">de %1$d personnes</item>
         <item quantity="other">de %1$d personnes</item>
     </plurals>
     <plurals name="shared_by_owner_count">
         <item quantity="one">Partagé par %1$d personne</item>
+        <item quantity="many">Partagé par %1$d personnes</item>
         <item quantity="other">Partagé par %1$d personnes</item>
     </plurals>
     <string name="login_subtitle">Connectez-vous à votre serveur Nextcloud</string>
     <string name="login_server_url_label">URL du serveur</string>
-    <string name="login_server_url_hint" translatable="false">cloud.example.com</string>
     <string name="login_action">Se connecter</string>
     <string name="login_waiting">En attente d\'autorisation…</string>
     <string name="login_error_enter_url">Saisissez l\'URL de votre serveur Nextcloud</string>
@@ -400,7 +393,7 @@
     <string name="settings_enrich_all_a11y">Tout enrichir</string>
     <string name="settings_local_recommendations_body">Les éléments affichent une rangée « Plus de votre Crate » qui suggère des choses similaires que vous possédez ou souhaitez déjà. Elle est calculée sur cet appareil à partir de votre propre collection, elle fonctionne donc hors ligne.</string>
     <string name="settings_online_recommendations_title">Activer les recommandations en ligne</string>
-    <string name="settings_online_recommendations_body">Propose également des éléments que vous ne possédez pas encore, issus du service qui a enrichi l\'élément — musique, films, livres et jeux. Seuls les éléments enrichis peuvent en avoir, et ils nécessitent une connexion à votre serveur. Les BD ne sont pas couvertes : ComicVine ne publie aucune donnée de similarité.</string>
+    <string name="settings_online_recommendations_body">Propose également des éléments que vous ne possédez pas encore, issus du service qui a enrichi l\'élément — musique, films, livres et jeux. Ces suggestions ne sont disponibles que pour les éléments enrichis et nécessitent une connexion à votre serveur. Les BD ne sont pas couvertes : ComicVine ne publie aucune donnée de similarité.</string>
     <string name="settings_recommendations_needs_token">Aucun jeton de fournisseur n\'est configuré, les suggestions en ligne n\'apparaîtront donc que pour les livres. Ajoutez des jetons ci-dessous pour la musique, les films et les jeux.</string>
     <string name="settings_recommendations_save_failed">Impossible d\'enregistrer le paramètre des recommandations.</string>
     <string name="settings_market_needs_token">Ajoutez un jeton Discogs ou PriceCharting ci-dessous pour activer les valeurs marchandes.</string>
@@ -434,7 +427,6 @@
     <string name="settings_wipe_confirm">Effacer la sélection</string>
     <string name="settings_app_version">Version de l\'application</string>
     <string name="settings_server_version">Version du serveur Crate</string>
-    <string name="settings_version_unknown" translatable="false">—</string>
     <string name="settings_check_updates">Rechercher des mises à jour</string>
     <string name="settings_check">Vérifier</string>
     <string name="settings_open_release">Ouvrir %1$s</string>
