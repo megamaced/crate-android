@@ -4,7 +4,7 @@
     <string name="error_server">Erreur du serveur (%1$d).</string>
     <string name="error_unexpected_response">Réponse inattendue du serveur.</string>
     <string name="error_crate_unavailable">L\'application Crate n\'est pas disponible sur ce serveur Nextcloud pour votre compte, ou sa version est trop ancienne pour cette fonction. Demandez à l\'administrateur de votre serveur d\'installer ou de mettre à jour Crate.</string>
-    <string name="error_provider_token_missing">Jeton du fournisseur manquant. Ajoutez-le dans Paramètres.</string>
+    <string name="error_provider_token_missing">Jeton du fournisseur manquant. Ajoutez-le dans Réglages.</string>
     <string name="error_image_not_sanitised">Cette image n\'a pas été téléversée : impossible de supprimer ses données de localisation sur cet appareil.</string>
     <string name="error_files_app_not_responding">L\'application Nextcloud Files n\'a pas répondu. Si le problème persiste, autorisez Nextcloud Files à fonctionner sans restrictions de batterie dans les paramètres Android.</string>
     <string name="error_not_authorised">L\'accès a été refusé. Réessayez ; si le problème persiste, reconnectez-vous.</string>
@@ -33,7 +33,7 @@
     <string name="nav_collection">Collection</string>
     <string name="nav_playlists">Playlists</string>
     <string name="nav_search">Rechercher</string>
-    <string name="nav_settings">Paramètres</string>
+    <string name="nav_settings">Réglages</string>
     <string name="category_books">Livres</string>
     <string name="category_comics">BD</string>
     <string name="category_films">Films</string>
@@ -364,7 +364,7 @@
     <string name="files_access_message">Nextcloud Files n\'autorise plus Crate à utiliser votre compte, par exemple après une réinstallation de Nextcloud Files. Autorisez à nouveau l\'accès pour continuer. Votre collection reste sur cet appareil en attendant.</string>
     <string name="files_access_allow">Autoriser l\'accès</string>
     <string name="files_access_later">Pas maintenant</string>
-    <string name="files_access_wrong_account">Il s\'agit d\'un autre compte. Choisissez le compte avec lequel Crate est connecté ou déconnectez-vous dans Paramètres pour changer de compte.</string>
+    <string name="files_access_wrong_account">Il s\'agit d\'un autre compte. Choisissez le compte avec lequel Crate est connecté ou déconnectez-vous dans Réglages pour changer de compte.</string>
     <string name="local_network_access_note">Si votre serveur Nextcloud se trouve sur votre réseau local, autorisez Crate à y accéder.</string>
     <string name="local_network_allow">Autoriser l\'accès au réseau local</string>
     <string name="local_network_settings_note">Vous pouvez également autoriser l\'accès dans la section Autorisations des paramètres Android.</string>
